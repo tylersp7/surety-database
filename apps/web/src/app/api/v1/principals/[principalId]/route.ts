@@ -8,7 +8,7 @@ import { logAudit } from "@/lib/audit";
  */
 export const GET = withAuth(
   withVerifiedOrg(async (req, { user, params }) => {
-    const { principalId } = params;
+    const { principalId } = await params;
 
     const principal = await prisma.principal.findUnique({
       where: { id: principalId },

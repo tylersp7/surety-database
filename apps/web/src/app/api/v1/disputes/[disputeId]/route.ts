@@ -11,7 +11,7 @@ import { logAudit } from "@/lib/audit";
 export const PATCH = withAuth(
   withVerifiedOrg(
     withRoles("compliance", "org_admin")(async (req, { user, params }) => {
-      const { disputeId } = params;
+      const { disputeId } = await params;
 
       // Verify this dispute is for a report from the user's org
       const dispute = await prisma.dispute.findFirst({

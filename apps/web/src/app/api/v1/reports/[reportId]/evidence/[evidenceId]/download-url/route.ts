@@ -10,7 +10,7 @@ import { logAudit } from "@/lib/audit";
  */
 export const GET = withAuth(
   withVerifiedOrg(async (req, { user, params }) => {
-    const { reportId, evidenceId } = params;
+    const { reportId, evidenceId } = await params;
 
     // Check report access
     const report = await prisma.report.findUnique({

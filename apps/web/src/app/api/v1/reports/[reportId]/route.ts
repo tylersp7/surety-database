@@ -19,7 +19,7 @@ import { logAudit } from "@/lib/audit";
  */
 export const GET = withAuth(
   withVerifiedOrg(async (req, { user, params }) => {
-    const { reportId } = params;
+    const { reportId } = await params;
 
     const report = await prisma.report.findUnique({
       where: { id: reportId },
@@ -70,7 +70,7 @@ export const PATCH = withAuth(
   withVerifiedOrg(
     withRoles("reporter", "compliance", "org_admin")(
       async (req, { user, params }) => {
-        const { reportId } = params;
+        const { reportId } = await params;
 
         const report = await prisma.report.findFirst({
           where: { id: reportId, reportingOrgId: user.orgId },

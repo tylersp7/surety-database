@@ -11,7 +11,7 @@ export const POST = withAuth(
   withVerifiedOrg(
     withRoles("reporter", "compliance", "org_admin")(
       async (req, { user, params }) => {
-        const { reportId } = params;
+        const { reportId } = await params;
 
         const report = await prisma.report.findFirst({
           where: { id: reportId, reportingOrgId: user.orgId },

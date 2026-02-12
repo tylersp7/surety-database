@@ -7,7 +7,7 @@ import { withAuth, withVerifiedOrg, apiSuccess, apiError } from "@/lib/api";
  */
 export const GET = withAuth(
   withVerifiedOrg(async (req, { user, params }) => {
-    const { reportId } = params;
+    const { reportId } = await params;
 
     // Check access
     const report = await prisma.report.findUnique({

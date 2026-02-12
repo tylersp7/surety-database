@@ -8,7 +8,7 @@ import { UpdateUserSchema } from "@surety/shared";
  */
 export const PATCH = withAuth(
   withRoles("org_admin")(async (req, { user, params }) => {
-    const { userId } = params;
+    const { userId } = await params;
 
     // Ensure target user belongs to same org
     const targetUser = await prisma.user.findFirst({

@@ -7,7 +7,7 @@ import { prisma } from "./db";
 // ─── Types ──────────────────────────────────────────────
 
 type ApiContext = {
-  params: Record<string, string>;
+  params: Promise<Record<string, string>>;
 };
 
 /** Handler that receives an authenticated user */

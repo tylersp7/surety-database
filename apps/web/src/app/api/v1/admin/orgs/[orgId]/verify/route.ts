@@ -26,7 +26,7 @@ export const PATCH = withAuth(
       return apiError("FORBIDDEN", "Platform admin access required", 403);
     }
 
-    const { orgId } = params;
+    const { orgId } = await params;
 
     try {
       const body = await req.json();
