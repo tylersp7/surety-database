@@ -1,6 +1,6 @@
 import { NextRequest } from "next/server";
 import { prisma } from "@/lib/db";
-import { withAuth, withVerifiedOrg, withRoles, apiSuccess, apiError } from "@/lib/api";
+import { withAuth, withVerifiedOrg, withActiveSubscription, withRoles, apiSuccess, apiError } from "@/lib/api";
 import { logAudit } from "@/lib/audit";
 
 /**
@@ -9,6 +9,7 @@ import { logAudit } from "@/lib/audit";
  */
 export const POST = withAuth(
   withVerifiedOrg(
+    withActiveSubscription(
     withRoles("reporter", "compliance", "org_admin")(
       async (req, { user, params }) => {
         const { reportId } = await params;
@@ -42,5 +43,5 @@ export const POST = withAuth(
         });
       }
     )
-  )
+  ))
 );

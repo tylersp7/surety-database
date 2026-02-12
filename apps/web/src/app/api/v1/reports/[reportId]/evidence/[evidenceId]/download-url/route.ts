@@ -36,6 +36,13 @@ export const GET = withAuth(
       return apiError("NOT_FOUND", "Evidence not found", 404);
     }
 
+    if (evidence.scanStatus === "quarantined") {
+      return apiError("QUARANTINED", "This file has been quarantined due to a security concern", 403);
+    }
+    if (evidence.scanStatus === "pending") {
+      return apiError("SCAN_PENDING", "This file is still being scanned for security", 202);
+    }
+
     const { data, error } = await getSupabase().storage
       .from("evidence")
       .createSignedUrl(evidence.storageKey, 300); // 5 min TTL

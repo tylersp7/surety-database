@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -14,41 +14,22 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { apiFetch } from "@/lib/api-client";
 
-// TODO: Replace with real API calls once connected to Supabase
-const mockStats = {
-  totalReports: 42,
-  pendingApprovals: 3,
-  openDisputes: 1,
-  searchesThisMonth: 156,
+type ReportSummary = {
+  id: string;
+  bondType: string;
+  eventType: string;
+  eventDate: string;
+  status: string;
+  principal: { canonicalName: string; state: string | null };
 };
 
-const mockRecentReports = [
-  {
-    id: "1",
-    principal: "Acme Construction LLC",
-    bondType: "contract_performance",
-    eventType: "paid_claim",
-    status: "published",
-    eventDate: "2025-01-15",
-  },
-  {
-    id: "2",
-    principal: "Pinnacle Builders Inc",
-    bondType: "contract_payment",
-    eventType: "formal_default_takeover",
-    status: "pending_approval",
-    eventDate: "2025-01-22",
-  },
-  {
-    id: "3",
-    principal: "Riverside Plumbing Co",
-    bondType: "commercial_license_permit",
-    eventType: "cancellation_for_cause",
-    status: "draft",
-    eventDate: "2025-02-01",
-  },
-];
+type ReportsResponse = {
+  reports: ReportSummary[];
+  total: number;
+  counts: Record<string, number>;
+};
 
 const statusColors: Record<string, string> = {
   draft: "outline",
@@ -70,11 +51,67 @@ export default function DashboardPage() {
   const router = useRouter();
   const [searchQuery, setSearchQuery] = useState("");
 
+  const [loading, setLoading] = useState(true);
+  const [reports, setReports] = useState<ReportSummary[]>([]);
+  const [counts, setCounts] = useState<Record<string, number>>({});
+  const [totalReports, setTotalReports] = useState(0);
+  const [openDisputes, setOpenDisputes] = useState(0);
+
+  useEffect(() => {
+    async function loadDashboard() {
+      // Fetch recent reports + counts
+      const reportsRes = await apiFetch<ReportsResponse>(
+        "/reports?pageSize=5"
+      );
+
+      if (reportsRes.error) {
+        if (reportsRes.error.code === "UNAUTHORIZED") {
+          router.replace("/app/onboarding");
+          return;
+        }
+        // Non-fatal — show empty state
+        setLoading(false);
+        return;
+      }
+
+      if (reportsRes.data) {
+        setReports(reportsRes.data.reports);
+        setCounts(reportsRes.data.counts);
+        setTotalReports(reportsRes.data.total);
+      }
+
+      // Fetch open disputes count (may 403 if not verified — that's OK)
+      const disputesRes = await apiFetch<{
+        data: unknown[];
+        pagination: { total: number };
+      }>("/disputes/inbox?pageSize=1");
+
+      if (disputesRes.data) {
+        setOpenDisputes(disputesRes.data.pagination.total);
+      }
+
+      setLoading(false);
+    }
+
+    loadDashboard();
+  }, [router]);
+
   function handleSearch(e: React.FormEvent) {
     e.preventDefault();
     if (searchQuery.trim()) {
       router.push(`/app/search?q=${encodeURIComponent(searchQuery.trim())}`);
     }
+  }
+
+  if (loading) {
+    return (
+      <div className="space-y-6">
+        <div>
+          <h1 className="text-2xl font-bold tracking-tight">Dashboard</h1>
+          <p className="text-muted-foreground text-sm">Loading...</p>
+        </div>
+      </div>
+    );
   }
 
   return (
@@ -103,18 +140,21 @@ export default function DashboardPage() {
 
       {/* Stat Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <StatCard title="Total Reports" value={mockStats.totalReports} />
+        <StatCard title="Total Reports" value={totalReports} />
         <StatCard
           title="Pending Approvals"
-          value={mockStats.pendingApprovals}
+          value={counts.pending_approval ?? 0}
           href="/app/approvals"
         />
         <StatCard
           title="Open Disputes"
-          value={mockStats.openDisputes}
+          value={openDisputes}
           href="/app/disputes"
         />
-        <StatCard title="Searches (30d)" value={mockStats.searchesThisMonth} />
+        <StatCard
+          title="Published"
+          value={counts.published ?? 0}
+        />
       </div>
 
       {/* Recent Reports */}
@@ -123,49 +163,70 @@ export default function DashboardPage() {
           <CardTitle className="text-base">Recent Reports</CardTitle>
         </CardHeader>
         <CardContent>
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>Principal</TableHead>
-                <TableHead>Bond Type</TableHead>
-                <TableHead>Event</TableHead>
-                <TableHead>Date</TableHead>
-                <TableHead>Status</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {mockRecentReports.map((report) => (
-                <TableRow
-                  key={report.id}
-                  className="cursor-pointer"
-                  onClick={() => router.push(`/app/reports/${report.id}`)}
-                >
-                  <TableCell className="font-medium">
-                    {report.principal}
-                  </TableCell>
-                  <TableCell className="text-sm text-muted-foreground">
-                    {formatBondType(report.bondType)}
-                  </TableCell>
-                  <TableCell className="text-sm">
-                    {formatEventType(report.eventType)}
-                  </TableCell>
-                  <TableCell className="text-sm text-muted-foreground">
-                    {report.eventDate}
-                  </TableCell>
-                  <TableCell>
-                    <Badge
-                      variant={
-                        (statusColors[report.status] as "default" | "secondary" | "destructive" | "outline") ??
-                        "outline"
-                      }
-                    >
-                      {report.status.replace(/_/g, " ")}
-                    </Badge>
-                  </TableCell>
+          {reports.length === 0 ? (
+            <div className="text-center py-8 text-muted-foreground">
+              <p className="text-sm">No reports yet.</p>
+              <Button
+                variant="outline"
+                className="mt-3"
+                onClick={() => router.push("/app/reports/new")}
+              >
+                Create Your First Report
+              </Button>
+            </div>
+          ) : (
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Principal</TableHead>
+                  <TableHead>Bond Type</TableHead>
+                  <TableHead>Event</TableHead>
+                  <TableHead>Date</TableHead>
+                  <TableHead>Status</TableHead>
                 </TableRow>
-              ))}
-            </TableBody>
-          </Table>
+              </TableHeader>
+              <TableBody>
+                {reports.map((report) => (
+                  <TableRow
+                    key={report.id}
+                    className="cursor-pointer"
+                    onClick={() => router.push(`/app/reports/${report.id}`)}
+                  >
+                    <TableCell className="font-medium">
+                      {report.principal.canonicalName}
+                      {report.principal.state && (
+                        <span className="text-muted-foreground ml-1">
+                          ({report.principal.state})
+                        </span>
+                      )}
+                    </TableCell>
+                    <TableCell className="text-sm text-muted-foreground">
+                      {formatBondType(report.bondType)}
+                    </TableCell>
+                    <TableCell className="text-sm">
+                      {formatEventType(report.eventType)}
+                    </TableCell>
+                    <TableCell className="text-sm text-muted-foreground">
+                      {report.eventDate}
+                    </TableCell>
+                    <TableCell>
+                      <Badge
+                        variant={
+                          (statusColors[report.status] as
+                            | "default"
+                            | "secondary"
+                            | "destructive"
+                            | "outline") ?? "outline"
+                        }
+                      >
+                        {report.status.replace(/_/g, " ")}
+                      </Badge>
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          )}
         </CardContent>
       </Card>
     </div>

@@ -8,8 +8,9 @@ import {
   apiError,
   parseBody,
 } from "@/lib/api";
-import { UpdateReportSchema } from "@surety/shared";
+import { UpdateReportSchema, REPORT_DISPLAY_WINDOW_YEARS } from "@surety/shared";
 import { logAudit } from "@/lib/audit";
+import { serializeReport } from "@/lib/serialize";
 
 /**
  * GET /api/v1/reports/:reportId — Report detail.
@@ -54,9 +55,18 @@ export const GET = withAuth(
       return apiError("NOT_FOUND", "Report not found", 404);
     }
 
+    // 7-year display window: hide old reports from non-owning orgs
+    if (!isOwnOrg) {
+      const cutoff = new Date();
+      cutoff.setFullYear(cutoff.getFullYear() - REPORT_DISPLAY_WINDOW_YEARS);
+      if (report.eventDate < cutoff) {
+        return apiError("NOT_FOUND", "Report not found", 404);
+      }
+    }
+
     logAudit(user, "view_report", req, { reportId });
 
-    return apiSuccess(report);
+    return apiSuccess(serializeReport(report));
   })
 );
 
@@ -130,7 +140,7 @@ export const PATCH = withAuth(
             version: nextVersion,
           });
 
-          return apiSuccess(updated);
+          return apiSuccess(serializeReport(updated));
         } catch (err) {
           if (err instanceof Error && err.name === "ZodError") {
             return apiError(

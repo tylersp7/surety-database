@@ -1,8 +1,18 @@
 import { clerkMiddleware, createRouteMatcher } from "@clerk/nextjs/server";
+import { NextResponse } from "next/server";
 
 const isProtectedRoute = createRouteMatcher(["/app(.*)"]);
+const isAuthRoute = createRouteMatcher(["/sign-in(.*)", "/sign-up(.*)"]);
 
 export default clerkMiddleware(async (auth, req) => {
+  const { userId } = await auth();
+
+  // Redirect signed-in users away from auth pages and landing to dashboard
+  if (userId && (isAuthRoute(req) || req.nextUrl.pathname === "/")) {
+    return NextResponse.redirect(new URL("/app", req.url));
+  }
+
+  // Protect dashboard routes
   if (isProtectedRoute(req)) {
     await auth.protect();
   }

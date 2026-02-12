@@ -6,71 +6,138 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 **Surety Bond Default Reporting System** — a paywalled, verified-access exchange where surety companies and bond agents can report substantiated bond events (paid claims, defaults, cancellations for cause, unreimbursed losses) and search principal (contractor/business) history before issuing new bonds. Analogous to LexisNexis C.L.U.E. for insurance, but for the surety industry.
 
-## Project Status
+## Architecture
 
-Pre-implementation / planning phase. The `docs/` folder contains:
-- `Surety Project Notes.md` — comprehensive implementation spec covering data model, API surface, Prisma schema, RLS policies, principal matching algorithm, and phased delivery plan
-- `Surety Bond Default Reporting System_ Concept and Implementation.pdf` — concept paper covering industry need, scope, access control, and implementation approach
+- **Monorepo:** pnpm workspaces + Turborepo (`apps/web` + `packages/shared`)
+- **Frontend + API:** Next.js 16 App Router with Route Handlers (NOT a separate backend)
+- **Database:** PostgreSQL via Supabase with `pgcrypto`, `pg_trgm` extensions
+- **ORM:** Prisma 7 (`prisma.config.ts` for connection URLs, NOT in schema.prisma)
+- **Auth:** Clerk (`@clerk/nextjs` — JWT sessions, webhook for user sync)
+- **Billing:** Stripe (checkout sessions, customer portal, webhooks)
+- **Storage:** Supabase Storage (private buckets, signed URLs for evidence)
+- **Rate Limiting:** Upstash Redis (optional — gracefully skipped if not set)
+- **Notifications:** n8n webhooks (optional — features degrade gracefully)
+- **Hosting:** Vercel (frontend + API) + Supabase (Postgres + Storage)
 
-**Read `docs/Surety Project Notes.md` before making any architectural decisions.** It is the authoritative spec.
+## Build & Dev Commands
 
-## Planned Stack
+```bash
+# From repo root:
+pnpm dev                         # Dev server (both packages)
+pnpm build                       # Production build (shared → web)
+pnpm test                        # Run all tests via turbo
+pnpm lint                        # Lint all packages
 
-- **Frontend:** Next.js (TypeScript)
-- **Backend API:** TypeScript (Fastify or NestJS), server-only DB access (no direct client-to-DB)
-- **Database:** PostgreSQL (Supabase or RDS) with `pgcrypto` and `pg_trgm` extensions
-- **ORM:** Prisma
-- **Auth:** Clerk (MVP) or Auth0/Cognito — must enforce MFA; keep OIDC/JWT-standard for swappability
-- **Storage:** S3/Supabase Storage for evidence attachments (private buckets, signed URLs, SSE-KMS)
-- **Search:** Postgres full-text + trigram similarity (pg_trgm) for MVP; OpenSearch/Elastic later if needed
-- **Optional:** Redis for rate limiting + BullMQ job queues
+# From apps/web/:
+npx tsc --noEmit                 # Type check
+npx prisma generate              # Generate Prisma client
+npx prisma validate              # Validate schema
+npx vitest run                   # Run web tests only
 
-## Key Architecture Decisions
+# From packages/shared/:
+npx vitest run                   # Run shared tests only
 
-- **Server-only DB access** — clients talk to the API only, even with RLS enabled as defense-in-depth
-- **Report publishing is a compliance workflow:** Draft → Pending Approval → Published
-- **Org verification gates access** — manual verification queue initially (NPN for agencies, NAIC for carriers)
-- **Data minimization** — no SSNs/DOB in MVP; use license numbers, business identifiers, EIN only as salted hash
-- **Immutable audit trail** — all searches, views, and mutations logged; mirror to append-only/WORM storage
-- **Version everything** — reports use append-only versioning, never hard-delete (use "retracted" status)
-- **Monetary values stored as cents** (bigint) — `bond_amount_cents`, `claim_paid_cents`, `outstanding_balance_cents`
+# Database (from root):
+pnpm db:generate                 # prisma generate
+pnpm db:migrate                  # prisma migrate dev
+pnpm db:push                     # prisma db push
+pnpm db:studio                   # prisma studio
+```
 
-## Core Domain Entities
+## Key Patterns
 
-- **Organization** (carrier or agency) — verified before accessing data
-- **User** — org-scoped, role-based (org_admin, reporter, underwriter, compliance, api_client)
-- **Principal** — the contractor/business being reported on; has normalized name, aliases, identifiers
-- **Report** — a bond event record tied to a principal and reporting org; statuses: draft/pending_approval/published/amended/retracted
-- **Dispute** — submitted by principals to contest reports; append-only resolution
+### API Guard Chain (composable HOFs)
+```
+withAuth() → withVerifiedOrg() → withActiveSubscription() → withRoles(...)
+```
+Each wraps the next, extracting auth context and returning 401/403 as needed. Defined in `apps/web/src/lib/auth.ts`.
 
-## Principal Matching (Critical Feature)
+### Shared Package (`@surety/shared`)
+- Enums as `as const` objects (not TypeScript enums)
+- Zod schemas for request validation (CreateReportSchema, SearchPrincipalsSchema, MatchFeedbackSchema, etc.)
+- Utility functions (normalizePrincipalName, pagination)
+- Referenced via `workspace:*` protocol
 
-The matching algorithm defines product quality. Tiers:
-1. **Deterministic:** exact license number match → score 1.00
-2. **Strong:** exact normalized name + same state → score 0.92
-3. **Fuzzy:** pg_trgm similarity ≥ 0.55 on `name_normalized` / `alias_normalized`, state match boosts +0.10
+### Row-Level Security
+`withRLS()` in `lib/db.ts` sets Postgres session variables (`app.user_id`, `app.org_id`, etc.) per-transaction.
 
-Name normalization: uppercase → `&` to `AND` → strip punctuation → remove entity suffixes (LLC, INC, CORP, etc.) → collapse whitespace. Never auto-merge principals without human confirmation.
+### Audit Logging
+`logAudit()` in `lib/audit.ts` — fire-and-forget entries with WORM mirroring to Supabase Storage.
 
-## MVP Bond Types
+### Structured Logging
+`createLogger()` in `lib/logger.ts` — JSON output with scope, request ID from `x-vercel-id`, and structured metadata.
 
-Contract: performance, payment, bid. Commercial: license & permit, maintenance/warranty, supply.
-(Bail/fidelity/court bonds are Phase 2.)
+### Rate Limiting
+`createRateLimit()` in `lib/rate-limit.ts` — Upstash Redis sliding window. Used for org-based (search) and IP-based (disputes) limits. Gracefully no-ops if Redis not configured.
 
-## MVP Reportable Events
+### Notifications
+`fireNotification()` in `lib/notify.ts` — fire-and-forget n8n webhook calls for events like dispute filed, report approved, trial expiring.
 
-`paid_claim`, `formal_default_takeover`, `cancellation_for_cause`, `unreimbursed_loss`
+### BigInt Serialization
+`serializeReport()` in `lib/serialize.ts` — converts Prisma BigInt monetary fields to plain numbers for JSON responses.
 
-## RLS Context Variables
+## File Locations
 
-Policies use session variables set per-request by the API:
-- `app.user_id`, `app.org_id`, `app.org_verified`, `app.user_role`
+| What | Where |
+|------|-------|
+| Prisma schema | `apps/web/prisma/schema.prisma` |
+| Prisma config | `apps/web/prisma/prisma.config.ts` |
+| RLS policies SQL | `apps/web/prisma/sql/002_rls_policies.sql` |
+| Materialized views | `apps/web/prisma/sql/003_materialized_views.sql` |
+| API routes | `apps/web/src/app/api/v1/` |
+| Auth guards | `apps/web/src/lib/auth.ts` |
+| DB/RLS wrapper | `apps/web/src/lib/db.ts` |
+| Shared package | `packages/shared/src/` |
+| Tests (shared) | `packages/shared/src/__tests__/` |
+| Tests (web) | `apps/web/src/__tests__/` |
+| Optimization roadmap | `docs/optimization-roadmap.md` |
+
+## API Routes
+
+| Endpoint | Methods | Guards |
+|----------|---------|--------|
+| `/api/v1/orgs/signup` | POST | Clerk session only |
+| `/api/v1/orgs/me` | GET | withAuth |
+| `/api/v1/orgs/me/verify` | POST | withAuth, withVerifiedOrg off |
+| `/api/v1/reports` | GET, POST | withAuth (+ subscription + roles on POST) |
+| `/api/v1/reports/[id]` | GET, PUT | withAuth |
+| `/api/v1/reports/[id]/submit` | POST | withAuth, subscription, roles |
+| `/api/v1/reports/[id]/approve` | POST | withAuth, verifiedOrg, roles |
+| `/api/v1/reports/[id]/evidence/*` | POST | withAuth, subscription |
+| `/api/v1/search/principals` | GET | withAuth, verifiedOrg, subscription |
+| `/api/v1/search/principals/feedback` | POST | withAuth |
+| `/api/v1/disputes` | GET, POST | withAuth (+ IP rate limit on POST) |
+| `/api/v1/billing/checkout` | POST | withAuth |
+| `/api/v1/admin/principals/duplicates` | GET, POST | platform admin only |
+| `/api/v1/health` | GET | none (includes DB check) |
+| `/api/v1/webhooks/clerk` | POST | Svix signature |
+| `/api/v1/webhooks/stripe` | POST | Stripe signature |
+| `/api/v1/webhooks/scan-result` | POST | n8n shared secret |
+
+## Prisma 7 Gotchas
+
+- `url` MUST go in `prisma/prisma.config.ts`, NOT in schema.prisma
+- `directUrl` is NOT supported in Prisma 7 (removed from both schema and config)
+- `import type { Prisma } from "@prisma/client"` does NOT work — use `JSON.parse(JSON.stringify(...))` for JSON casts
+- Build script: `"prisma generate && next build"` (Vercel won't auto-generate)
+- Run `npx prisma validate` from `apps/web/` directory
+
+## Next.js 16 Gotchas
+
+- Route handler `params` are `Promise<...>` — must `await params` before destructuring
+- Security headers configured in `next.config.ts` via `headers()` async function
+
+## Environment Variables
+
+All env vars are documented in `.env.example`. Required for Vercel:
+- **Required:** DATABASE_URL, CLERK keys, SUPABASE_URL + SERVICE_ROLE_KEY, STRIPE keys, NEXT_PUBLIC_APP_URL
+- **Optional (graceful degradation):** UPSTASH_REDIS_*, N8N_*, PLATFORM_ADMIN_IDS
 
 ## Legal Sensitivity
 
 This system handles reputation-affecting data. Key constraints:
-- Only substantiated, factual events (no rumors or unverified allegations)
-- Attestation required on submission
+- Only substantiated, factual events (attestation required on submission)
 - Dispute mechanism for principals (FCRA-like safeguards)
 - 7-year default display window; older events archived
-- Strong contributor agreement and "we provide data, not underwriting guidance" disclaimer
+- Immutable audit trail with WORM mirroring
+- "We provide data, not underwriting guidance" disclaimer

@@ -1,4 +1,4 @@
-import { NextRequest } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import {
   withAuth,
@@ -15,9 +15,19 @@ import {
   MATCH_THRESHOLD_FUZZY_MIN,
   MATCH_STATE_BOOST,
   MATCH_SCORE_CAP,
+  REPORT_DISPLAY_WINDOW_YEARS,
 } from "@surety/shared";
 import type { PrincipalSearchResult } from "@surety/shared";
 import { logAudit } from "@/lib/audit";
+import { checkRateLimit, rateLimitHeaders } from "@/lib/rate-limit";
+import { createLogger } from "@/lib/logger";
+
+/** Reports older than 7 years are excluded from search summaries */
+const displayWindowCutoff = () => {
+  const d = new Date();
+  d.setFullYear(d.getFullYear() - REPORT_DISPLAY_WINDOW_YEARS);
+  return d;
+};
 
 /**
  * POST /api/v1/search/principals — Search for principals with 3-tier matching.
@@ -30,6 +40,19 @@ import { logAudit } from "@/lib/audit";
  */
 export const POST = withAuth(
   withVerifiedOrg(async (req, { user }) => {
+    // Rate limit by org, plan-based
+    const org = await prisma.organization.findUnique({
+      where: { id: user.orgId },
+      select: { subscriptionPlan: true },
+    });
+    const rl = await checkRateLimit("search", user.orgId, org?.subscriptionPlan ?? null);
+    if (!rl.success) {
+      return NextResponse.json(
+        { error: { code: "RATE_LIMITED", message: "Search rate limit exceeded. Try again later." } },
+        { status: 429, headers: rateLimitHeaders(rl) }
+      );
+    }
+
     try {
       const data = await parseBody(req, SearchPrincipalsSchema);
       const nameNormalized = normalizePrincipalName(data.query);
@@ -49,7 +72,10 @@ export const POST = withAuth(
             principal: {
               include: {
                 reports: {
-                  where: { status: { in: ["published", "amended"] } },
+                  where: {
+                    status: { in: ["published", "amended"] },
+                    eventDate: { gte: displayWindowCutoff() },
+                  },
                   select: { eventType: true, eventDate: true },
                 },
               },
@@ -75,7 +101,10 @@ export const POST = withAuth(
         },
         include: {
           reports: {
-            where: { status: { in: ["published", "amended"] } },
+            where: {
+              status: { in: ["published", "amended"] },
+              eventDate: { gte: displayWindowCutoff() },
+            },
             select: { eventType: true, eventDate: true },
           },
         },
@@ -91,6 +120,9 @@ export const POST = withAuth(
       }
 
       // ─── Tier 3: Fuzzy (pg_trgm) ───
+      // Collect fuzzy matches from both principal names and aliases,
+      // then batch-load report summaries in a single query.
+
       const fuzzyResults = await prisma.$queryRaw<
         Array<{
           id: string;
@@ -109,6 +141,15 @@ export const POST = withAuth(
         LIMIT 20
       `;
 
+      // Track fuzzy principal data keyed by ID for deferred result building
+      interface FuzzyCandidate {
+        principalId: string;
+        canonicalName: string;
+        state: string | null;
+        score: number;
+      }
+      const fuzzyCandidates: FuzzyCandidate[] = [];
+
       for (const row of fuzzyResults) {
         if (seenIds.has(row.id)) continue;
         seenIds.add(row.id);
@@ -118,21 +159,11 @@ export const POST = withAuth(
           score = Math.min(score + MATCH_STATE_BOOST, MATCH_SCORE_CAP);
         }
 
-        const reports = await prisma.report.findMany({
-          where: {
-            principalId: row.id,
-            status: { in: ["published", "amended"] },
-          },
-          select: { eventType: true, eventDate: true },
-        });
-
-        results.push({
+        fuzzyCandidates.push({
           principalId: row.id,
           canonicalName: row.canonical_name,
           state: row.state,
-          matchConfidence: Math.round(score * 100) / 100,
-          matchTier: "fuzzy",
-          summary: buildSummary(reports),
+          score,
         });
       }
 
@@ -152,33 +183,74 @@ export const POST = withAuth(
         LIMIT 10
       `;
 
+      // Collect alias principal IDs that haven't been seen yet
+      const unseenAliasPrincipalIds: string[] = [];
+      const aliasScoreMap = new Map<string, number>();
+
       for (const row of aliasResults) {
         if (seenIds.has(row.principal_id)) continue;
         seenIds.add(row.principal_id);
+        unseenAliasPrincipalIds.push(row.principal_id);
+        aliasScoreMap.set(row.principal_id, row.sim);
+      }
 
-        const principal = await prisma.principal.findUnique({
-          where: { id: row.principal_id },
-          include: {
-            reports: {
-              where: { status: { in: ["published", "amended"] } },
-              select: { eventType: true, eventDate: true },
-            },
+      // Batch-load principal records for alias matches (instead of N individual findUnique calls)
+      if (unseenAliasPrincipalIds.length > 0) {
+        const aliasPrincipals = await prisma.principal.findMany({
+          where: { id: { in: unseenAliasPrincipalIds } },
+          select: {
+            id: true,
+            canonicalName: true,
+            state: true,
           },
         });
 
-        if (principal) {
-          let score = row.sim;
+        for (const principal of aliasPrincipals) {
+          let score = aliasScoreMap.get(principal.id) ?? MATCH_THRESHOLD_FUZZY_MIN;
           if (data.state && principal.state === data.state) {
             score = Math.min(score + MATCH_STATE_BOOST, MATCH_SCORE_CAP);
           }
 
-          results.push({
+          fuzzyCandidates.push({
             principalId: principal.id,
             canonicalName: principal.canonicalName,
             state: principal.state,
-            matchConfidence: Math.round(score * 100) / 100,
+            score,
+          });
+        }
+      }
+
+      // Batch-load report summaries for ALL fuzzy candidates in a single query
+      if (fuzzyCandidates.length > 0) {
+        const fuzzyPrincipalIds = fuzzyCandidates.map((c) => c.principalId);
+
+        const reportAggregations = await prisma.$queryRaw<
+          Array<{
+            principal_id: string;
+            event_type: string;
+            count: number;
+            max_date: Date | null;
+          }>
+        >`
+          SELECT principal_id, event_type, COUNT(*)::int AS count, MAX(event_date) AS max_date
+          FROM reports
+          WHERE principal_id = ANY(${fuzzyPrincipalIds}::uuid[])
+            AND status IN ('published', 'amended')
+            AND event_date >= ${displayWindowCutoff()}
+          GROUP BY principal_id, event_type
+        `;
+
+        // Index aggregation results by principal_id
+        const summaryMap = buildSummaryMap(reportAggregations);
+
+        for (const candidate of fuzzyCandidates) {
+          results.push({
+            principalId: candidate.principalId,
+            canonicalName: candidate.canonicalName,
+            state: candidate.state,
+            matchConfidence: Math.round(candidate.score * 100) / 100,
             matchTier: "fuzzy",
-            summary: buildSummary(principal.reports),
+            summary: summaryMap.get(candidate.principalId) ?? emptySummary(),
           });
         }
       }
@@ -209,7 +281,8 @@ export const POST = withAuth(
       if (err instanceof Error && err.name === "ZodError") {
         return apiError("VALIDATION_ERROR", "Invalid request body", 400, err);
       }
-      console.error("[search/principals]", err);
+      const log = createLogger("search/principals", req);
+      log.error("Search failed", err);
       return apiError("INTERNAL_ERROR", "Search failed", 500);
     }
   })
@@ -254,4 +327,76 @@ function buildSummary(
           .split("T")[0]
       : null,
   };
+}
+
+/** Return an empty summary for principals with no published/amended reports. */
+function emptySummary(): PrincipalSearchResult["summary"] {
+  return {
+    totalReports: 0,
+    paidClaimCount: 0,
+    defaultCount: 0,
+    mostRecentEventDate: null,
+  };
+}
+
+/**
+ * Build a Map of principal_id → summary from a batch aggregation query result.
+ *
+ * Each row contains: { principal_id, event_type, count, max_date }
+ * We fold these into per-principal summaries.
+ */
+function buildSummaryMap(
+  rows: Array<{
+    principal_id: string;
+    event_type: string;
+    count: number;
+    max_date: Date | null;
+  }>
+): Map<string, PrincipalSearchResult["summary"]> {
+  const map = new Map<
+    string,
+    {
+      totalReports: number;
+      paidClaimCount: number;
+      defaultCount: number;
+      maxDate: Date | null;
+    }
+  >();
+
+  for (const row of rows) {
+    let entry = map.get(row.principal_id);
+    if (!entry) {
+      entry = { totalReports: 0, paidClaimCount: 0, defaultCount: 0, maxDate: null };
+      map.set(row.principal_id, entry);
+    }
+
+    entry.totalReports += row.count;
+
+    if (row.event_type === "paid_claim") {
+      entry.paidClaimCount += row.count;
+    } else if (row.event_type === "formal_default_takeover") {
+      entry.defaultCount += row.count;
+    }
+
+    if (row.max_date) {
+      if (!entry.maxDate || row.max_date.getTime() > entry.maxDate.getTime()) {
+        entry.maxDate = row.max_date;
+      }
+    }
+  }
+
+  // Convert to the final summary shape
+  const result = new Map<string, PrincipalSearchResult["summary"]>();
+  for (const [id, entry] of map) {
+    result.set(id, {
+      totalReports: entry.totalReports,
+      paidClaimCount: entry.paidClaimCount,
+      defaultCount: entry.defaultCount,
+      mostRecentEventDate: entry.maxDate
+        ? entry.maxDate.toISOString().split("T")[0]
+        : null,
+    });
+  }
+
+  return result;
 }

@@ -78,6 +78,12 @@ enum SubscriptionPlan {
   enterprise
 }
 
+enum EvidenceScanStatus {
+  pending
+  clean
+  quarantined
+}
+
 enum AuditAction {
   search
   view_principal
@@ -93,6 +99,8 @@ enum AuditAction {
   download_evidence
   login
   logout
+  match_feedback
+  payment_failed
 }
 
 // ─── Models ─────────────────────────────────────────────
@@ -119,9 +127,10 @@ model Organization {
   createdAt            DateTime             @default(now()) @map("created_at") @db.Timestamptz
   updatedAt            DateTime             @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
 
-  users     User[]
-  reports   Report[]   @relation("ReportingOrgReports")
-  auditLogs AuditLog[]
+  users         User[]
+  reports       Report[]                 @relation("ReportingOrgReports")
+  auditLogs     AuditLog[]
+  matchFeedback PrincipalMatchFeedback[]
 
   @@index([verificationStatus], map: "organizations_status_idx")
   @@map("organizations")
@@ -139,12 +148,13 @@ model User {
   createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz
   updatedAt   DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
 
-  org              Organization        @relation(fields: [orgId], references: [id])
-  submittedReports Report[]            @relation("SubmittedBy")
-  approvedReports  Report[]            @relation("ApprovedBy")
+  org              Organization             @relation(fields: [orgId], references: [id])
+  submittedReports Report[]                 @relation("SubmittedBy")
+  approvedReports  Report[]                 @relation("ApprovedBy")
   evidenceUploads  EvidenceAttachment[]
   reportVersions   ReportVersion[]
   auditLogs        AuditLog[]
+  matchFeedback    PrincipalMatchFeedback[]
 
   @@index([orgId], map: "users_org_idx")
   @@map("users")
@@ -159,10 +169,11 @@ model Principal {
   createdAt     DateTime      @default(now()) @map("created_at") @db.Timestamptz
   updatedAt     DateTime      @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
 
-  identifiers PrincipalIdentifier[]
-  aliases     PrincipalAlias[]
-  reports     Report[]
-  disputes    Dispute[]
+  identifiers   PrincipalIdentifier[]
+  aliases       PrincipalAlias[]
+  reports       Report[]
+  disputes      Dispute[]
+  matchFeedback PrincipalMatchFeedback[]
 
   @@index([state], map: "principals_state_idx")
   @@map("principals")
@@ -215,6 +226,7 @@ model Report {
   approvedById           String?      @map("approved_by") @db.Uuid
   publishedAt            DateTime?    @map("published_at") @db.Timestamptz
   retractedAt            DateTime?    @map("retracted_at") @db.Timestamptz
+  attestedAt             DateTime?    @map("attested_at") @db.Timestamptz
   createdAt              DateTime     @default(now()) @map("created_at") @db.Timestamptz
   updatedAt              DateTime     @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
 
@@ -257,8 +269,9 @@ model EvidenceAttachment {
   filename     String
   mimeType     String?  @map("mime_type")
   sha256       String?
-  uploadedById String?  @map("uploaded_by") @db.Uuid
-  uploadedAt   DateTime @default(now()) @map("uploaded_at") @db.Timestamptz
+  uploadedById String?              @map("uploaded_by") @db.Uuid
+  scanStatus   EvidenceScanStatus   @default(pending) @map("scan_status")
+  uploadedAt   DateTime             @default(now()) @map("uploaded_at") @db.Timestamptz
 
   report     Report @relation(fields: [reportId], references: [id], onDelete: Cascade)
   uploadedBy User?  @relation(fields: [uploadedById], references: [id])
@@ -304,4 +317,24 @@ model AuditLog {
   @@index([orgId, createdAt(sort: Desc)], map: "audit_logs_org_time_idx")
   @@index([action, createdAt(sort: Desc)], map: "audit_logs_action_time_idx")
   @@map("audit_logs")
+}
+
+model PrincipalMatchFeedback {
+  id          String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  principalId String   @map("principal_id") @db.Uuid
+  searchQuery String   @map("search_query")
+  matchTier   String   @map("match_tier")
+  matchScore  Float    @map("match_score")
+  confirmed   Boolean
+  userId      String   @map("user_id") @db.Uuid
+  orgId       String   @map("org_id") @db.Uuid
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  principal Principal    @relation(fields: [principalId], references: [id])
+  user      User         @relation(fields: [userId], references: [id])
+  org       Organization @relation(fields: [orgId], references: [id])
+
+  @@index([principalId])
+  @@index([confirmed])
+  @@map("principal_match_feedback")
 }

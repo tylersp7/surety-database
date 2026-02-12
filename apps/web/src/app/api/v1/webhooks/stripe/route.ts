@@ -101,10 +101,31 @@ export async function POST(req: NextRequest) {
           ? invoice.customer
           : invoice.customer?.id;
       if (customerId) {
+        const org = await prisma.organization.findFirst({
+          where: { stripeCustomerId: customerId },
+          select: { id: true },
+        });
         await prisma.organization.updateMany({
           where: { stripeCustomerId: customerId },
           data: { subscriptionStatus: "past_due" },
         });
+        // Audit log payment failure as a system-level event
+        if (org) {
+          prisma.auditLog
+            .create({
+              data: {
+                orgId: org.id,
+                action: "payment_failed",
+                metadata: JSON.parse(JSON.stringify({
+                  invoiceId: invoice.id,
+                  amountDue: invoice.amount_due,
+                  currency: invoice.currency,
+                  attemptCount: invoice.attempt_count,
+                })),
+              },
+            })
+            .catch((err) => console.error("[stripe-webhook] Audit log failed:", err));
+        }
       }
       break;
     }

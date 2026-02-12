@@ -6,8 +6,7 @@ import { withAuth, apiSuccess, apiError } from "@/lib/api";
  * POST /api/v1/orgs/me/verify — Submit verification documents (org_admin only).
  * Sets org status to "pending" (already default, but ensures re-submission works).
  *
- * In MVP, verification docs are uploaded via Supabase Storage and
- * the org just signals they're ready for review.
+ * Triggers n8n verification workflow via webhook for automated NPN/NAIC checks.
  */
 export const POST = withAuth(async (_req, { user }) => {
   if (user.role !== "org_admin") {
@@ -20,10 +19,53 @@ export const POST = withAuth(async (_req, { user }) => {
       verificationStatus: "pending",
       verificationNotes: "Verification documents submitted, awaiting review.",
     },
+    select: {
+      id: true,
+      legalName: true,
+      orgType: true,
+      verificationStatus: true,
+      npn: true,
+      naicCode: true,
+      state: true,
+    },
   });
+
+  // Fire-and-forget: trigger n8n org verification workflow
+  triggerVerificationWorkflow(org);
 
   return apiSuccess({
     orgId: org.id,
     verificationStatus: org.verificationStatus,
   });
 });
+
+/**
+ * Trigger the n8n org verification workflow via webhook.
+ * Non-blocking — failures are logged but don't affect the response.
+ *
+ * The n8n workflow should:
+ * 1. Validate NPN via NIPR lookup (for agencies)
+ * 2. Validate NAIC code (for carriers)
+ * 3. Notify platform admins for final approval
+ * 4. Auto-reject if validation fails
+ */
+function triggerVerificationWorkflow(org: Record<string, unknown>) {
+  const webhookUrl = process.env.N8N_VERIFICATION_WEBHOOK_URL;
+  if (!webhookUrl) {
+    console.warn("[verification] N8N_VERIFICATION_WEBHOOK_URL not configured — skipping workflow trigger");
+    return;
+  }
+
+  fetch(webhookUrl, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      event: "org_verification_submitted",
+      org,
+      callbackUrl: `${process.env.NEXT_PUBLIC_APP_URL}/api/v1/admin/orgs/${org.id}/verify`,
+      timestamp: new Date().toISOString(),
+    }),
+  }).catch((err) => {
+    console.error("[verification] Failed to trigger n8n workflow:", err);
+  });
+}

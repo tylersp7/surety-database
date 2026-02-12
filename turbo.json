@@ -21,12 +21,28 @@
     "STRIPE_SECRET_KEY",
     "STRIPE_WEBHOOK_SECRET",
     "NEXT_PUBLIC_CLERK_SIGN_IN_URL",
-    "NEXT_PUBLIC_CLERK_SIGN_UP_URL"
+    "NEXT_PUBLIC_CLERK_SIGN_UP_URL",
+    "CLERK_WEBHOOK_SECRET",
+    "UPSTASH_REDIS_REST_URL",
+    "UPSTASH_REDIS_REST_TOKEN",
+    "N8N_VERIFICATION_WEBHOOK_URL",
+    "N8N_VIRUS_SCAN_WEBHOOK_URL",
+    "N8N_WEBHOOK_SECRET",
+    "N8N_NOTIFY_DISPUTE_FILED_URL",
+    "N8N_NOTIFY_REPORT_APPROVED_URL",
+    "N8N_NOTIFY_TRIAL_EXPIRING_URL",
+    "N8N_NOTIFY_STALE_DRAFT_URL",
+    "NEXT_PUBLIC_APP_URL",
+    "NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY",
+    "PLATFORM_ADMIN_IDS"
   ],
   "tasks": {
     "build": {
       "dependsOn": ["^build"],
       "outputs": [".next/**", "!.next/cache/**", "dist/**"]
+    },
+    "test": {
+      "dependsOn": ["^build"]
     },
     "dev": {
       "cache": false,

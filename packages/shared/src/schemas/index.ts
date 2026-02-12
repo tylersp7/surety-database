@@ -92,6 +92,7 @@ export const CreateReportSchema = z.object({
   narrativeSummary: z.string().max(NARRATIVE_MAX_LENGTH).optional(),
   bondNumber: z.string().max(BOND_NUMBER_MAX_LENGTH).optional(),
   internalClaimId: z.string().max(INTERNAL_CLAIM_ID_MAX_LENGTH).optional(),
+  attestation: z.literal(true),
 });
 
 export const UpdateReportSchema = z.object({
@@ -149,6 +150,16 @@ export const UpdateDisputeSchema = z.object({
   resolutionNote: z.string().max(5000).optional(),
 });
 
+// --- Match Feedback ---
+
+export const MatchFeedbackSchema = z.object({
+  principalId: z.string().uuid(),
+  searchQuery: z.string().min(1).max(200),
+  matchTier: z.enum(["deterministic", "strong", "fuzzy"]),
+  matchScore: z.number().min(0).max(1),
+  confirmed: z.boolean(),
+});
+
 // --- Audit ---
 
 export const AuditQuerySchema = z.object({
@@ -174,4 +185,5 @@ export type RequestUploadUrl = z.infer<typeof RequestUploadUrlSchema>;
 export type ConfirmUpload = z.infer<typeof ConfirmUploadSchema>;
 export type CreateDispute = z.infer<typeof CreateDisputeSchema>;
 export type UpdateDispute = z.infer<typeof UpdateDisputeSchema>;
+export type MatchFeedback = z.infer<typeof MatchFeedbackSchema>;
 export type AuditQuery = z.infer<typeof AuditQuerySchema>;

@@ -1,7 +1,16 @@
 import { NextRequest } from "next/server";
 import { prisma } from "@/lib/db";
 import { withAuth, withVerifiedOrg, apiSuccess, apiError } from "@/lib/api";
+import { REPORT_DISPLAY_WINDOW_YEARS } from "@surety/shared";
 import { logAudit } from "@/lib/audit";
+import { serializeReport } from "@/lib/serialize";
+
+/** Reports older than 7 years are excluded from public-facing views */
+const displayWindowCutoff = () => {
+  const d = new Date();
+  d.setFullYear(d.getFullYear() - REPORT_DISPLAY_WINDOW_YEARS);
+  return d;
+};
 
 /**
  * GET /api/v1/principals/:principalId — Principal detail with identifiers and aliases.
@@ -16,7 +25,10 @@ export const GET = withAuth(
         identifiers: true,
         aliases: true,
         reports: {
-          where: { status: { in: ["published", "amended"] } },
+          where: {
+            status: { in: ["published", "amended"] },
+            eventDate: { gte: displayWindowCutoff() },
+          },
           orderBy: { eventDate: "desc" },
           select: {
             id: true,
@@ -39,6 +51,9 @@ export const GET = withAuth(
 
     logAudit(user, "view_principal", req, { principalId });
 
-    return apiSuccess(principal);
+    return apiSuccess({
+      ...principal,
+      reports: principal.reports.map(serializeReport),
+    });
   })
 );

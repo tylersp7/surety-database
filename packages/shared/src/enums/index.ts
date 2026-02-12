@@ -97,5 +97,7 @@ export const AuditAction = {
   download_evidence: "download_evidence",
   login: "login",
   logout: "logout",
+  match_feedback: "match_feedback",
+  payment_failed: "payment_failed",
 } as const;
 export type AuditAction = (typeof AuditAction)[keyof typeof AuditAction];

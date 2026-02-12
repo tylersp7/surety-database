@@ -1,0 +1,81 @@
+import { Ratelimit } from "@upstash/ratelimit";
+import { Redis } from "@upstash/redis";
+
+// Per-org rate limits by subscription plan (requests per hour)
+const SEARCH_LIMITS: Record<string, { requests: number; window: `${number} ${"s" | "m" | "h" | "d"}` }> = {
+  starter: { requests: 100, window: "1 h" },
+  professional: { requests: 500, window: "1 h" },
+  enterprise: { requests: 2000, window: "1 h" },
+};
+
+let redis: Redis | null = null;
+
+function getRedis(): Redis | null {
+  if (!redis) {
+    const url = process.env.UPSTASH_REDIS_REST_URL;
+    const token = process.env.UPSTASH_REDIS_REST_TOKEN;
+    if (!url || !token) return null;
+    redis = new Redis({ url, token });
+  }
+  return redis;
+}
+
+const limiters = new Map<string, Ratelimit>();
+
+function getLimiter(scope: string, plan: string): Ratelimit | null {
+  const r = getRedis();
+  if (!r) return null;
+
+  const key = `${scope}:${plan}`;
+  if (!limiters.has(key)) {
+    const config = SEARCH_LIMITS[plan] ?? SEARCH_LIMITS.starter;
+    limiters.set(
+      key,
+      new Ratelimit({
+        redis: r,
+        limiter: Ratelimit.slidingWindow(config.requests, config.window),
+        prefix: `ratelimit:${scope}`,
+      })
+    );
+  }
+  return limiters.get(key)!;
+}
+
+export type RateLimitResult = {
+  success: boolean;
+  limit: number;
+  remaining: number;
+  reset: number;
+};
+
+/**
+ * Check rate limit for an org. Returns headers to attach to response.
+ *
+ * If Upstash is not configured, rate limiting is bypassed with a console warning.
+ */
+export async function checkRateLimit(
+  scope: string,
+  orgId: string,
+  plan: string | null
+): Promise<RateLimitResult> {
+  const effectivePlan = plan ?? "starter";
+  const limiter = getLimiter(scope, effectivePlan);
+
+  if (!limiter) {
+    if (process.env.NODE_ENV !== "test") {
+      console.warn("[rate-limit] Upstash Redis not configured — rate limiting disabled");
+    }
+    return { success: true, limit: 0, remaining: 0, reset: 0 };
+  }
+
+  return limiter.limit(orgId);
+}
+
+/** Build standard rate limit response headers */
+export function rateLimitHeaders(result: RateLimitResult): Record<string, string> {
+  return {
+    "X-RateLimit-Limit": String(result.limit),
+    "X-RateLimit-Remaining": String(result.remaining),
+    "X-RateLimit-Reset": String(result.reset),
+  };
+}

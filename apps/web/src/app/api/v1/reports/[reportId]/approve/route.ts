@@ -2,6 +2,7 @@ import { NextRequest } from "next/server";
 import { prisma } from "@/lib/db";
 import { withAuth, withVerifiedOrg, withRoles, apiSuccess, apiError } from "@/lib/api";
 import { logAudit } from "@/lib/audit";
+import { sendNotification } from "@/lib/notify";
 
 /**
  * POST /api/v1/reports/:reportId/approve — Approve a pending report.
@@ -39,6 +40,14 @@ export const POST = withAuth(
       });
 
       logAudit(user, "approve_report", req, { reportId });
+
+      // Notify the original reporter that their report was approved
+      sendNotification("report_approved", {
+        reportId: updated.id,
+        submittedById: report.submittedById,
+        orgId: user.orgId,
+        publishedAt: updated.publishedAt,
+      });
 
       return apiSuccess({
         reportId: updated.id,

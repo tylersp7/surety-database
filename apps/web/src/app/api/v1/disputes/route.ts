@@ -1,16 +1,70 @@
-import { NextRequest } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
+import { Ratelimit } from "@upstash/ratelimit";
+import { Redis } from "@upstash/redis";
 import { prisma } from "@/lib/db";
 import { apiSuccess, apiError, parseBody } from "@/lib/api";
 import { CreateDisputeSchema } from "@surety/shared";
+import { sendNotification } from "@/lib/notify";
+
+// ---------------------------------------------------------------------------
+// IP-based rate limiter for this public endpoint (5 req / hour, sliding window)
+// ---------------------------------------------------------------------------
+let ipRateLimiter: Ratelimit | null | undefined;
+
+function getIpRateLimiter(): Ratelimit | null {
+  if (ipRateLimiter !== undefined) return ipRateLimiter;
+
+  const url = process.env.UPSTASH_REDIS_REST_URL;
+  const token = process.env.UPSTASH_REDIS_REST_TOKEN;
+  if (!url || !token) {
+    ipRateLimiter = null;
+    return null;
+  }
+
+  ipRateLimiter = new Ratelimit({
+    redis: new Redis({ url, token }),
+    limiter: Ratelimit.slidingWindow(5, "1 h"),
+    prefix: "ratelimit:disputes:ip",
+  });
+  return ipRateLimiter;
+}
 
 /**
  * POST /api/v1/disputes — Public endpoint (no auth required).
  * Submit a dispute against a report or principal.
  *
- * Rate-limited in production via Vercel/middleware.
+ * IP-based rate limiting: 5 requests per hour per IP (sliding window).
  */
 export async function POST(req: NextRequest) {
   try {
+    // --- IP-based rate limiting ----------------------------------------
+    const limiter = getIpRateLimiter();
+    if (limiter) {
+      const forwarded = req.headers.get("x-forwarded-for");
+      const ip =
+        (forwarded ? forwarded.split(",")[0].trim() : null) ??
+        req.headers.get("x-real-ip") ??
+        "unknown";
+
+      const result = await limiter.limit(ip);
+
+      if (!result.success) {
+        return NextResponse.json(
+          { error: { code: "RATE_LIMITED", message: "Too many requests — try again later" } },
+          {
+            status: 429,
+            headers: {
+              "X-RateLimit-Limit": String(result.limit),
+              "X-RateLimit-Remaining": String(result.remaining),
+              "X-RateLimit-Reset": String(result.reset),
+            },
+          }
+        );
+      }
+    } else if (process.env.NODE_ENV !== "test") {
+      console.warn("[disputes POST] Upstash Redis not configured — IP rate limiting disabled");
+    }
+
     const data = await parseBody(req, CreateDisputeSchema);
 
     // Verify referenced report/principal exists
@@ -45,6 +99,23 @@ export async function POST(req: NextRequest) {
         status: "open",
       },
     });
+
+    // Notify reporting org's compliance contact via n8n
+    if (data.reportId) {
+      const reportWithOrg = await prisma.report.findUnique({
+        where: { id: data.reportId },
+        select: { reportingOrgId: true, principal: { select: { canonicalName: true } } },
+      });
+      if (reportWithOrg) {
+        sendNotification("dispute_filed", {
+          disputeId: dispute.id,
+          reportId: data.reportId,
+          reportingOrgId: reportWithOrg.reportingOrgId,
+          principalName: reportWithOrg.principal?.canonicalName,
+          submitterName: data.submitterName,
+        });
+      }
+    }
 
     return apiSuccess(
       { disputeId: dispute.id, status: dispute.status },

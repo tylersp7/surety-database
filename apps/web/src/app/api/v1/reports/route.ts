@@ -3,17 +3,90 @@ import { prisma } from "@/lib/db";
 import {
   withAuth,
   withVerifiedOrg,
+  withActiveSubscription,
   withRoles,
   apiSuccess,
   apiError,
   parseBody,
+  parseQuery,
 } from "@/lib/api";
 import {
   CreateReportSchema,
+  PaginationSchema,
+  ReportStatus,
   normalizePrincipalName,
   normalizeLicenseNumber,
 } from "@surety/shared";
+import { z } from "zod";
 import { logAudit } from "@/lib/audit";
+import { serializeReport } from "@/lib/serialize";
+
+// ─── Query schema for GET ────────────────────────────────
+
+const ListReportsQuery = PaginationSchema.extend({
+  status: z.nativeEnum(ReportStatus).optional(),
+});
+
+// ─── GET /api/v1/reports ─────────────────────────────────
+
+/**
+ * GET /api/v1/reports — List the current org's reports.
+ * Supports optional `status` filter and pagination.
+ */
+export const GET = withAuth(async (req, { user }) => {
+  try {
+    const { page, pageSize, status } = parseQuery(req, ListReportsQuery);
+
+    const where = {
+      reportingOrgId: user.orgId,
+      ...(status ? { status } : {}),
+    };
+
+    const [reports, total, statusCounts] = await Promise.all([
+      prisma.report.findMany({
+        where,
+        orderBy: { createdAt: "desc" },
+        skip: (page - 1) * pageSize,
+        take: pageSize,
+        include: {
+          principal: {
+            select: { canonicalName: true, state: true },
+          },
+        },
+      }),
+      prisma.report.count({ where }),
+      prisma.report.groupBy({
+        by: ["status"],
+        where: { reportingOrgId: user.orgId },
+        _count: true,
+      }),
+    ]);
+
+    // Build counts object with all statuses defaulted to 0
+    const counts: Record<string, number> = {
+      draft: 0,
+      pending_approval: 0,
+      published: 0,
+      amended: 0,
+      retracted: 0,
+    };
+    for (const row of statusCounts) {
+      counts[row.status] = row._count;
+    }
+
+    return apiSuccess({
+      reports: reports.map(serializeReport),
+      total,
+      counts,
+    });
+  } catch (err) {
+    if (err instanceof Error && err.name === "ZodError") {
+      return apiError("VALIDATION_ERROR", "Invalid query parameters", 400, err);
+    }
+    console.error("[reports GET]", err);
+    return apiError("INTERNAL_ERROR", "Failed to list reports", 500);
+  }
+});
 
 /**
  * POST /api/v1/reports — Create a new report (draft).
@@ -23,6 +96,7 @@ import { logAudit } from "@/lib/audit";
  */
 export const POST = withAuth(
   withVerifiedOrg(
+    withActiveSubscription(
     withRoles("reporter", "compliance", "org_admin")(async (req, { user }) => {
       try {
         const data = await parseBody(req, CreateReportSchema);
@@ -97,6 +171,7 @@ export const POST = withAuth(
             internalClaimId: data.internalClaimId,
             status: "draft",
             submittedById: user.userId,
+            attestedAt: new Date(),
           },
         });
 
@@ -132,5 +207,5 @@ export const POST = withAuth(
         return apiError("INTERNAL_ERROR", "Failed to create report", 500);
       }
     })
-  )
+  ))
 );

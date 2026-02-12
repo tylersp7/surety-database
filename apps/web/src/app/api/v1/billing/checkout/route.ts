@@ -1,5 +1,5 @@
 import { NextRequest } from "next/server";
-import { withAuth, withVerifiedOrg, apiError, apiSuccess } from "@/lib/api";
+import { withAuth, apiError, apiSuccess } from "@/lib/api";
 import { prisma } from "@/lib/db";
 import { getStripe } from "@/lib/stripe";
 import { BILLING_PLANS, TRIAL_DURATION_DAYS } from "@surety/shared";
@@ -9,9 +9,11 @@ import type { SubscriptionPlan } from "@surety/shared";
  * POST /api/v1/billing/checkout
  * Creates a Stripe Checkout Session for the selected plan.
  * Body: { plan: "starter" | "professional" | "enterprise" }
+ *
+ * Note: Does NOT require verified org — allows unverified orgs to start trials.
+ * Trial orgs can create report drafts but can't search (gated by withVerifiedOrg).
  */
-export const POST = withAuth(
-  withVerifiedOrg(async (req, { user }) => {
+export const POST = withAuth(async (req, { user }) => {
     const body = await req.json();
     const plan = body.plan as string;
 
@@ -84,5 +86,4 @@ export const POST = withAuth(
     });
 
     return apiSuccess({ checkoutUrl: session.url });
-  })
-);
+});

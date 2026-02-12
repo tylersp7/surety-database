@@ -1,5 +1,5 @@
 import { NextRequest } from "next/server";
-import { withAuth, withVerifiedOrg, withRoles, apiSuccess, apiError, parseBody } from "@/lib/api";
+import { withAuth, withVerifiedOrg, withActiveSubscription, withRoles, apiSuccess, apiError, parseBody } from "@/lib/api";
 import { RequestUploadUrlSchema, EVIDENCE_MAX_FILES_PER_REPORT } from "@surety/shared";
 import { prisma } from "@/lib/db";
 import { getSupabase } from "@/lib/supabase";
@@ -10,6 +10,7 @@ import { getSupabase } from "@/lib/supabase";
  */
 export const POST = withAuth(
   withVerifiedOrg(
+    withActiveSubscription(
     withRoles("reporter", "compliance", "org_admin")(
       async (req, { user, params }) => {
         const { reportId } = await params;
@@ -60,5 +61,5 @@ export const POST = withAuth(
         }
       }
     )
-  )
+  ))
 );

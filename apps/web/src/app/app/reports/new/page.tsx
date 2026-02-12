@@ -147,6 +147,7 @@ export default function NewReportPage() {
         narrativeSummary: form.narrative || undefined,
         bondNumber: form.bondNumber || undefined,
         internalClaimId: form.internalClaimId || undefined,
+        attestation: true,
       }),
     });
 
@@ -451,9 +452,7 @@ function StepNarrative({
           className="mt-1"
         />
         <label htmlFor="attestation" className="text-sm leading-relaxed">
-          <strong>Attestation:</strong> I attest that this report is accurate and
-          based on internal records maintained by my organization. I am authorized
-          to submit this information on behalf of my organization.
+          <strong>Attestation:</strong> I attest that this report is accurate, based on internal records, and that I am authorized to submit it on behalf of my organization.
         </label>
       </div>
     </>
