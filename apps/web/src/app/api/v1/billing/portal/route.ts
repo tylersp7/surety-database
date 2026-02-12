@@ -1,7 +1,7 @@
 import { NextRequest } from "next/server";
 import { withAuth, apiError, apiSuccess } from "@/lib/api";
 import { prisma } from "@/lib/db";
-import { stripe } from "@/lib/stripe";
+import { getStripe } from "@/lib/stripe";
 
 /**
  * POST /api/v1/billing/portal
@@ -21,7 +21,7 @@ export const POST = withAuth(async (req, { user }) => {
     );
   }
 
-  const session = await stripe.billingPortal.sessions.create({
+  const session = await getStripe().billingPortal.sessions.create({
     customer: org.stripeCustomerId,
     return_url: `${req.nextUrl.origin}/app/settings`,
   });

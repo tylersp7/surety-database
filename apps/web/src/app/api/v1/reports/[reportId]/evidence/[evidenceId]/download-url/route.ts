@@ -1,7 +1,7 @@
 import { NextRequest } from "next/server";
 import { withAuth, withVerifiedOrg, apiSuccess, apiError } from "@/lib/api";
 import { prisma } from "@/lib/db";
-import { supabase } from "@/lib/supabase";
+import { getSupabase } from "@/lib/supabase";
 import { logAudit } from "@/lib/audit";
 
 /**
@@ -36,7 +36,7 @@ export const GET = withAuth(
       return apiError("NOT_FOUND", "Evidence not found", 404);
     }
 
-    const { data, error } = await supabase.storage
+    const { data, error } = await getSupabase().storage
       .from("evidence")
       .createSignedUrl(evidence.storageKey, 300); // 5 min TTL
 

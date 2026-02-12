@@ -2,7 +2,7 @@ import { NextRequest } from "next/server";
 import { withAuth, withVerifiedOrg, withRoles, apiSuccess, apiError, parseBody } from "@/lib/api";
 import { RequestUploadUrlSchema, EVIDENCE_MAX_FILES_PER_REPORT } from "@surety/shared";
 import { prisma } from "@/lib/db";
-import { supabase } from "@/lib/supabase";
+import { getSupabase } from "@/lib/supabase";
 
 /**
  * POST /api/v1/reports/:reportId/evidence/upload-url
@@ -37,7 +37,7 @@ export const POST = withAuth(
 
           const storageKey = `evidence/${user.orgId}/${reportId}/${crypto.randomUUID()}_${data.filename}`;
 
-          const { data: uploadData, error } = await supabase.storage
+          const { data: uploadData, error } = await getSupabase().storage
             .from("evidence")
             .createSignedUploadUrl(storageKey);
 

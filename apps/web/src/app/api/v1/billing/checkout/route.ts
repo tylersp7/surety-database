@@ -1,7 +1,7 @@
 import { NextRequest } from "next/server";
 import { withAuth, withVerifiedOrg, apiError, apiSuccess } from "@/lib/api";
 import { prisma } from "@/lib/db";
-import { stripe } from "@/lib/stripe";
+import { getStripe } from "@/lib/stripe";
 import { BILLING_PLANS, TRIAL_DURATION_DAYS } from "@surety/shared";
 import type { SubscriptionPlan } from "@surety/shared";
 
@@ -45,7 +45,7 @@ export const POST = withAuth(
     // Create or reuse Stripe customer
     let customerId = org.stripeCustomerId;
     if (!customerId) {
-      const customer = await stripe.customers.create({
+      const customer = await getStripe().customers.create({
         metadata: { orgId: org.id },
         name: org.legalName,
       });
@@ -58,7 +58,7 @@ export const POST = withAuth(
 
     // Create checkout session
     const planConfig = BILLING_PLANS[plan as keyof typeof BILLING_PLANS];
-    const session = await stripe.checkout.sessions.create({
+    const session = await getStripe().checkout.sessions.create({
       customer: customerId,
       mode: "subscription",
       line_items: [
