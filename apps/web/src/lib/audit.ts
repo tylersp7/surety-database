@@ -1,6 +1,5 @@
 import { prisma } from "./db";
 import type { AuditAction, RequestUser } from "@surety/shared";
-import type { Prisma } from "@prisma/client";
 import { NextRequest } from "next/server";
 
 /**
@@ -23,7 +22,7 @@ export function logAudit(
         orgId: user.orgId,
         userId: user.userId,
         action,
-        metadata: (metadata as Prisma.InputJsonValue) ?? undefined,
+        metadata: metadata ? JSON.parse(JSON.stringify(metadata)) : undefined,
         ip,
         userAgent,
       },

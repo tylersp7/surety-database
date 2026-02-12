@@ -9,7 +9,6 @@ import {
   parseBody,
 } from "@/lib/api";
 import { UpdateReportSchema } from "@surety/shared";
-import type { Prisma } from "@prisma/client";
 import { logAudit } from "@/lib/audit";
 
 /**
@@ -121,7 +120,7 @@ export const PATCH = withAuth(
                     ...data,
                     eventDate: data.eventDate ?? report.eventDate,
                   })
-                ) as Prisma.InputJsonValue,
+                ),
               },
             }),
           ]);
