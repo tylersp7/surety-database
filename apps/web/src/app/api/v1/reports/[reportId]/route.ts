@@ -1,0 +1,150 @@
+import { NextRequest } from "next/server";
+import { prisma } from "@/lib/db";
+import {
+  withAuth,
+  withVerifiedOrg,
+  withRoles,
+  apiSuccess,
+  apiError,
+  parseBody,
+} from "@/lib/api";
+import { UpdateReportSchema } from "@surety/shared";
+import type { Prisma } from "@prisma/client";
+import { logAudit } from "@/lib/audit";
+
+/**
+ * GET /api/v1/reports/:reportId — Report detail.
+ *
+ * Reporting org sees any status. Other verified orgs see only published/amended.
+ */
+export const GET = withAuth(
+  withVerifiedOrg(async (req, { user, params }) => {
+    const { reportId } = params;
+
+    const report = await prisma.report.findUnique({
+      where: { id: reportId },
+      include: {
+        principal: {
+          select: {
+            id: true,
+            canonicalName: true,
+            state: true,
+            principalType: true,
+          },
+        },
+        evidence: {
+          select: {
+            id: true,
+            filename: true,
+            mimeType: true,
+            uploadedAt: true,
+          },
+        },
+      },
+    });
+
+    if (!report) {
+      return apiError("NOT_FOUND", "Report not found", 404);
+    }
+
+    // Visibility check
+    const isOwnOrg = report.reportingOrgId === user.orgId;
+    const isPublished = report.status === "published" || report.status === "amended";
+
+    if (!isOwnOrg && !isPublished) {
+      return apiError("NOT_FOUND", "Report not found", 404);
+    }
+
+    logAudit(user, "view_report", req, { reportId });
+
+    return apiSuccess(report);
+  })
+);
+
+/**
+ * PATCH /api/v1/reports/:reportId — Update report (draft or amend published).
+ *
+ * Only the reporting org can update. Creates a version snapshot.
+ */
+export const PATCH = withAuth(
+  withVerifiedOrg(
+    withRoles("reporter", "compliance", "org_admin")(
+      async (req, { user, params }) => {
+        const { reportId } = params;
+
+        const report = await prisma.report.findFirst({
+          where: { id: reportId, reportingOrgId: user.orgId },
+        });
+
+        if (!report) {
+          return apiError("NOT_FOUND", "Report not found", 404);
+        }
+
+        // Can only update drafts or amend published reports
+        if (!["draft", "published"].includes(report.status)) {
+          return apiError(
+            "INVALID_STATUS",
+            `Cannot update a report with status "${report.status}"`,
+            409
+          );
+        }
+
+        try {
+          const data = await parseBody(req, UpdateReportSchema);
+
+          // Get next version number
+          const lastVersion = await prisma.reportVersion.findFirst({
+            where: { reportId },
+            orderBy: { versionNum: "desc" },
+          });
+          const nextVersion = (lastVersion?.versionNum ?? 0) + 1;
+
+          // Update report + create version in transaction
+          const [updated] = await prisma.$transaction([
+            prisma.report.update({
+              where: { id: reportId },
+              data: {
+                ...data,
+                eventDate: data.eventDate ? new Date(data.eventDate) : undefined,
+                status: report.status === "published" ? "amended" : "draft",
+              },
+            }),
+            prisma.reportVersion.create({
+              data: {
+                reportId,
+                versionNum: nextVersion,
+                changedById: user.userId,
+                changeSummary: data.changeSummary ?? "Report updated",
+                snapshotJson: JSON.parse(
+                  JSON.stringify({
+                    ...report,
+                    ...data,
+                    eventDate: data.eventDate ?? report.eventDate,
+                  })
+                ) as Prisma.InputJsonValue,
+              },
+            }),
+          ]);
+
+          logAudit(user, "update_report", req, {
+            reportId,
+            version: nextVersion,
+          });
+
+          return apiSuccess(updated);
+        } catch (err) {
+          if (err instanceof Error && err.name === "ZodError") {
+            return apiError(
+              "VALIDATION_ERROR",
+              "Invalid request body",
+              400,
+              err
+            );
+          }
+          console.error("[reports PATCH]", err);
+          return apiError("INTERNAL_ERROR", "Failed to update report", 500);
+        }
+      }
+    )
+  )
+);
