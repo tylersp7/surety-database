@@ -83,8 +83,8 @@ export default function AuditLogPage() {
     params.set("page", String(page));
     params.set("pageSize", String(pageSize));
     if (actionFilter && actionFilter !== "all") params.set("action", actionFilter);
-    if (dateFrom) params.set("from", dateFrom);
-    if (dateTo) params.set("to", dateTo);
+    if (dateFrom) params.set("startDate", new Date(dateFrom).toISOString());
+    if (dateTo) params.set("endDate", new Date(dateTo).toISOString());
 
     const { data } = await apiFetch<{
       entries: AuditEntry[];

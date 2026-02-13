@@ -36,7 +36,7 @@ interface PendingReport {
   eventDate: string;
   bondAmountCents: string | null;
   submittedAt: string;
-  submittedBy: string;
+  submittedByName: string;
 }
 
 function formatEnum(val: string) {
@@ -53,7 +53,7 @@ export default function ApprovalsPage() {
     const { data } = await apiFetch<{ reports: PendingReport[] }>(
       "/reports?status=pending_approval"
     );
-    if (data) setReports(data.reports);
+    if (data?.reports) setReports(data.reports);
     setLoading(false);
   }
 

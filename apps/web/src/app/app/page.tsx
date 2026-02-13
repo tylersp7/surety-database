@@ -22,7 +22,8 @@ type ReportSummary = {
   eventType: string;
   eventDate: string;
   status: string;
-  principal: { canonicalName: string; state: string | null };
+  principalName: string;
+  principalState: string | null;
 };
 
 type ReportsResponse = {
@@ -82,12 +83,12 @@ export default function DashboardPage() {
 
       // Fetch open disputes count (may 403 if not verified — that's OK)
       const disputesRes = await apiFetch<{
-        data: unknown[];
-        pagination: { total: number };
+        disputes: unknown[];
+        total: number;
       }>("/disputes/inbox?pageSize=1");
 
       if (disputesRes.data) {
-        setOpenDisputes(disputesRes.data.pagination.total);
+        setOpenDisputes(disputesRes.data.total);
       }
 
       setLoading(false);
@@ -193,10 +194,10 @@ export default function DashboardPage() {
                     onClick={() => router.push(`/app/reports/${report.id}`)}
                   >
                     <TableCell className="font-medium">
-                      {report.principal.canonicalName}
-                      {report.principal.state && (
+                      {report.principalName}
+                      {report.principalState && (
                         <span className="text-muted-foreground ml-1">
-                          ({report.principal.state})
+                          ({report.principalState})
                         </span>
                       )}
                     </TableCell>

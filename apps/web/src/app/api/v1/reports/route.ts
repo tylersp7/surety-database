@@ -52,6 +52,9 @@ export const GET = withAuth(async (req, { user }) => {
           principal: {
             select: { canonicalName: true, state: true },
           },
+          submittedBy: {
+            select: { fullName: true },
+          },
         },
       }),
       prisma.report.count({ where }),
@@ -75,7 +78,16 @@ export const GET = withAuth(async (req, { user }) => {
     }
 
     return apiSuccess({
-      reports: reports.map(serializeReport),
+      reports: reports.map((r) => {
+        const { principal, submittedBy, ...rest } = r;
+        return {
+          ...serializeReport(rest),
+          principalName: principal.canonicalName,
+          principalState: principal.state,
+          submittedAt: r.updatedAt,
+          submittedByName: submittedBy?.fullName ?? null,
+        };
+      }),
       total,
       counts,
     });

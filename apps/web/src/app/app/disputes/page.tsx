@@ -70,7 +70,7 @@ export default function DisputesInboxPage() {
     const { data } = await apiFetch<{ disputes: Dispute[]; total: number }>(
       "/disputes/inbox"
     );
-    if (data) setDisputes(data.disputes);
+    if (data?.disputes) setDisputes(data.disputes);
     setLoading(false);
   }
 

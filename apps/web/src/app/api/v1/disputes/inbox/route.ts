@@ -48,13 +48,19 @@ export const GET = withAuth(
       ]);
 
       return apiSuccess({
-        data: disputes,
-        pagination: {
-          total,
-          page,
-          pageSize,
-          totalPages: Math.ceil(total / pageSize),
-        },
+        disputes: disputes.map((d) => ({
+          id: d.id,
+          reportId: d.reportId,
+          principalName: d.report?.principal?.canonicalName ?? "Unknown",
+          disputantName: d.submitterName,
+          disputantEmail: d.submitterEmail,
+          reason: d.statement,
+          status: d.status,
+          resolutionNote: d.resolutionNote,
+          createdAt: d.createdAt,
+          updatedAt: d.updatedAt,
+        })),
+        total,
       });
     })
   )

@@ -1,11 +1,9 @@
-import { NextRequest } from "next/server";
 import { prisma } from "@/lib/db";
 import {
   withAuth,
   withVerifiedOrg,
   withRoles,
   apiSuccess,
-  apiError,
   parseQuery,
 } from "@/lib/api";
 import { AuditQuerySchema } from "@surety/shared";
@@ -13,6 +11,8 @@ import { AuditQuerySchema } from "@surety/shared";
 /**
  * GET /api/v1/audit — Paginated audit log for the current org.
  * org_admin or compliance only.
+ *
+ * Query params: action, from, to, page, pageSize
  */
 export const GET = withAuth(
   withVerifiedOrg(
@@ -39,20 +39,23 @@ export const GET = withAuth(
           skip: (query.page - 1) * query.pageSize,
           take: query.pageSize,
           include: {
-            user: { select: { id: true, fullName: true, email: true } },
+            user: { select: { fullName: true, email: true } },
           },
         }),
         prisma.auditLog.count({ where }),
       ]);
 
       return apiSuccess({
-        data: logs,
-        pagination: {
-          total,
-          page: query.page,
-          pageSize: query.pageSize,
-          totalPages: Math.ceil(total / query.pageSize),
-        },
+        entries: logs.map((log) => ({
+          id: log.id,
+          action: log.action,
+          userId: log.userId,
+          userEmail: log.user?.email ?? null,
+          ipAddress: log.ip,
+          metadata: log.metadata as Record<string, unknown> | null,
+          createdAt: log.createdAt,
+        })),
+        total,
       });
     })
   )
