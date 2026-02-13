@@ -1,18 +1,20 @@
-import { NextRequest } from "next/server";
 import { prisma } from "@/lib/db";
 import { withAuth, withVerifiedOrg, apiSuccess, apiError } from "@/lib/api";
+import { REPORT_DISPLAY_WINDOW_YEARS } from "@surety/shared";
 
 /**
  * GET /api/v1/reports/:reportId/versions — Version history for a report.
+ *
+ * Own org sees versions for any report. Other verified orgs see only
+ * for published/amended reports within the 7-year display window.
  */
 export const GET = withAuth(
-  withVerifiedOrg(async (req, { user, params }) => {
+  withVerifiedOrg(async (_req, { user, params }) => {
     const { reportId } = await params;
 
-    // Check access
     const report = await prisma.report.findUnique({
       where: { id: reportId },
-      select: { reportingOrgId: true, status: true },
+      select: { reportingOrgId: true, status: true, eventDate: true },
     });
 
     if (!report) {
@@ -27,16 +29,36 @@ export const GET = withAuth(
       return apiError("NOT_FOUND", "Report not found", 404);
     }
 
+    if (!isOwnOrg) {
+      const cutoff = new Date();
+      cutoff.setFullYear(cutoff.getFullYear() - REPORT_DISPLAY_WINDOW_YEARS);
+      if (report.eventDate < cutoff) {
+        return apiError("NOT_FOUND", "Report not found", 404);
+      }
+    }
+
     const versions = await prisma.reportVersion.findMany({
       where: { reportId },
       orderBy: { versionNum: "desc" },
-      include: {
+      select: {
+        id: true,
+        versionNum: true,
+        changeSummary: true,
+        createdAt: true,
         changedBy: {
-          select: { id: true, fullName: true, email: true },
+          select: { fullName: true },
         },
       },
     });
 
-    return apiSuccess(versions);
+    return apiSuccess({
+      versions: versions.map((v) => ({
+        id: v.id,
+        versionNum: v.versionNum,
+        changeSummary: v.changeSummary,
+        changedByName: v.changedBy?.fullName ?? null,
+        createdAt: v.createdAt,
+      })),
+    });
   })
 );

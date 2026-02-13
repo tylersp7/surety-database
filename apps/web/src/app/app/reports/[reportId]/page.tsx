@@ -92,15 +92,23 @@ export default function ReportDetailPage() {
     Promise.all([
       apiFetch<ReportDetail & { evidence?: EvidenceFile[] }>(`/reports/${reportId}`),
       apiFetch<{ versions: ReportVersion[] }>(`/reports/${reportId}/versions`),
-    ]).then(([reportRes, versionsRes]) => {
-      if (reportRes.data) {
-        const { evidence: ev, ...rest } = reportRes.data;
-        setReport(rest);
-        if (ev) setEvidence(ev);
-      }
-      if (versionsRes.data) setVersions(versionsRes.data.versions);
-      setLoading(false);
-    });
+    ])
+      .then(([reportRes, versionsRes]) => {
+        if (reportRes.data) {
+          const { evidence: ev, ...rest } = reportRes.data;
+          setReport(rest);
+          if (ev) setEvidence(ev);
+        }
+        if (versionsRes.data?.versions) {
+          setVersions(versionsRes.data.versions);
+        }
+      })
+      .catch((err) => {
+        console.error("[report detail] Failed to load:", err);
+      })
+      .finally(() => {
+        setLoading(false);
+      });
   }, [reportId]);
 
   async function handleAction(action: "submit" | "approve" | "retract") {

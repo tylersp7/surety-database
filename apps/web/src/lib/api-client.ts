@@ -13,11 +13,22 @@ export async function apiFetch<T>(
     ...options,
   });
 
-  const json = await res.json();
-
-  if (!res.ok) {
-    return { error: json.error ?? { code: "UNKNOWN", message: res.statusText } };
+  let json: Record<string, unknown>;
+  try {
+    json = await res.json();
+  } catch {
+    return {
+      error: {
+        code: "PARSE_ERROR",
+        message: `Server returned non-JSON response (${res.status})`,
+      },
+    };
   }
 
-  return { data: json.data };
+  if (!res.ok) {
+    const err = json.error as { code: string; message: string } | undefined;
+    return { error: err ?? { code: "UNKNOWN", message: res.statusText } };
+  }
+
+  return { data: json.data as T };
 }
