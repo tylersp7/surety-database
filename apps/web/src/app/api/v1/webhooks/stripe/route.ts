@@ -55,6 +55,7 @@ export async function POST(req: NextRequest) {
             trialEndsAt: sub.trial_end
               ? new Date(sub.trial_end * 1000)
               : null,
+            onboardingStep: "active",
           },
         });
       }

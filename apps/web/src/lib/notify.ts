@@ -1,9 +1,12 @@
 /**
- * Fire-and-forget notification triggers via n8n webhooks.
+ * Reliable notification triggers via webhook outbox pattern.
  *
- * Each event type has a corresponding env var for the n8n webhook URL.
- * If not configured, the notification is silently skipped.
+ * Instead of fire-and-forget HTTP calls, notifications are written to the
+ * WebhookOutbox table and processed by a cron job with retry logic.
+ * If n8n webhook URLs are not configured, notifications are silently skipped.
  */
+
+import { prisma } from "./db";
 
 type NotificationEvent =
   | "dispute_filed"
@@ -19,7 +22,7 @@ const WEBHOOK_ENV_MAP: Record<NotificationEvent, string> = {
 };
 
 /**
- * Send a notification payload to the corresponding n8n webhook.
+ * Queue a notification for delivery via the webhook outbox.
  * Non-blocking — failures are logged but never thrown.
  */
 export function sendNotification(
@@ -34,15 +37,19 @@ export function sendNotification(
     return;
   }
 
-  fetch(webhookUrl, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      event,
-      ...payload,
-      timestamp: new Date().toISOString(),
-    }),
-  }).catch((err) => {
-    console.error(`[notify:${event}] Webhook failed:`, err);
-  });
+  prisma.webhookOutbox
+    .create({
+      data: {
+        eventType: event,
+        payload: {
+          event,
+          ...payload,
+          timestamp: new Date().toISOString(),
+        },
+        webhookUrl,
+      },
+    })
+    .catch((err: unknown) => {
+      console.error(`[notify:${event}] Failed to queue notification:`, err);
+    });
 }

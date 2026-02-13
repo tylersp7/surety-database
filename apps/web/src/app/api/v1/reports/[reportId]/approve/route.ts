@@ -1,5 +1,5 @@
 import { NextRequest } from "next/server";
-import { prisma } from "@/lib/db";
+import { prisma, refreshReportSummaries } from "@/lib/db";
 import { withAuth, withVerifiedOrg, withRoles, apiSuccess, apiError } from "@/lib/api";
 import { logAudit } from "@/lib/audit";
 import { sendNotification } from "@/lib/notify";
@@ -40,6 +40,7 @@ export const POST = withAuth(
       });
 
       logAudit(user, "approve_report", req, { reportId });
+      refreshReportSummaries();
 
       // Notify the original reporter that their report was approved
       sendNotification("report_approved", {

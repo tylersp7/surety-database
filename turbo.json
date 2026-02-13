@@ -34,7 +34,8 @@
     "N8N_NOTIFY_STALE_DRAFT_URL",
     "NEXT_PUBLIC_APP_URL",
     "NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY",
-    "PLATFORM_ADMIN_IDS"
+    "PLATFORM_ADMIN_IDS",
+    "CRON_SECRET"
   ],
   "tasks": {
     "build": {

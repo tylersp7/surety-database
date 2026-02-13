@@ -21,6 +21,7 @@ import type { PrincipalSearchResult } from "@surety/shared";
 import { logAudit } from "@/lib/audit";
 import { checkRateLimit, rateLimitHeaders } from "@/lib/rate-limit";
 import { createLogger } from "@/lib/logger";
+import { getCachedSearch, setCachedSearch } from "@/lib/search-cache";
 
 /** Reports older than 7 years are excluded from search summaries */
 const displayWindowCutoff = () => {
@@ -55,6 +56,22 @@ export const POST = withAuth(
 
     try {
       const data = await parseBody(req, SearchPrincipalsSchema);
+
+      // Check cache first
+      const cacheParams = { query: data.query, state: data.state, licenseNumber: data.licenseNumber, pageSize: data.pageSize };
+      type SearchResponse = { results: PrincipalSearchResult[]; total: number; warnings: string[] };
+      const cached = await getCachedSearch<SearchResponse>(user.orgId, cacheParams);
+      if (cached) {
+        logAudit(user, "search", req, {
+          query: data.query,
+          state: data.state,
+          licenseNumber: data.licenseNumber,
+          resultCount: cached.total,
+          cached: true,
+        });
+        return apiSuccess(cached);
+      }
+
       const nameNormalized = normalizePrincipalName(data.query);
       const results: PrincipalSearchResult[] = [];
       const seenIds = new Set<string>();
@@ -267,7 +284,7 @@ export const POST = withAuth(
         resultCount: results.length,
       });
 
-      return apiSuccess({
+      const responseData = {
         results: paginated,
         total: results.length,
         warnings:
@@ -276,7 +293,12 @@ export const POST = withAuth(
                 "Results may include similar names. Confirm license number when available.",
               ]
             : [],
-      });
+      };
+
+      // Cache results for subsequent identical queries
+      setCachedSearch(user.orgId, cacheParams, responseData);
+
+      return apiSuccess(responseData);
     } catch (err) {
       if (err instanceof Error && err.name === "ZodError") {
         return apiError("VALIDATION_ERROR", "Invalid request body", 400, err);

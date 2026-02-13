@@ -1,5 +1,5 @@
 import { NextRequest } from "next/server";
-import { prisma } from "@/lib/db";
+import { prisma, refreshReportSummaries } from "@/lib/db";
 import { withAuth, withVerifiedOrg, withRoles, apiSuccess, apiError } from "@/lib/api";
 import { logAudit } from "@/lib/audit";
 
@@ -37,6 +37,7 @@ export const POST = withAuth(
         },
       });
 
+      refreshReportSummaries();
       logAudit(user, "retract_report", req, { reportId });
 
       return apiSuccess({

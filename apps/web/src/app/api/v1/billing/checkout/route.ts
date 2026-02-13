@@ -85,5 +85,11 @@ export const POST = withAuth(async (req, { user }) => {
       cancel_url: `${req.nextUrl.origin}/app/onboarding?step=plan`,
     });
 
+    // Track onboarding progress
+    await prisma.organization.update({
+      where: { id: org.id },
+      data: { onboardingStep: "plan_selected" },
+    });
+
     return apiSuccess({ checkoutUrl: session.url });
 });

@@ -1,5 +1,5 @@
 import { prisma } from "@/lib/db";
-import { withAuth, apiSuccess, apiError, parseQuery } from "@/lib/api";
+import { withAuth, withPlatformAdmin, apiSuccess, apiError, parseQuery } from "@/lib/api";
 import { z } from "zod";
 
 const DuplicateQuerySchema = z.object({
@@ -19,21 +19,9 @@ const DuplicateQuerySchema = z.object({
  *   threshold  - Minimum similarity score (default 0.7, min 0.5)
  *   limit      - Max results to return (default 20, max 100)
  *
- * TODO: Replace org_admin check with proper platform admin role.
  */
-export const GET = withAuth(async (req, { user }) => {
-  // Platform admin allowlist: if PLATFORM_ADMIN_IDS is set, only those users
-  // can access this endpoint. If unset, falls through to the role check below.
-  const adminIds = (process.env.PLATFORM_ADMIN_IDS ?? "").split(",").filter(Boolean);
-  if (adminIds.length > 0 && !adminIds.includes(user.userId)) {
-    return apiError("FORBIDDEN", "Platform admin access required", 403);
-  }
-
-  // Fallback role check for dev environments where PLATFORM_ADMIN_IDS is unset
-  if (adminIds.length === 0 && user.role !== "org_admin") {
-    return apiError("FORBIDDEN", "Platform admin access required", 403);
-  }
-
+export const GET = withAuth(
+  withPlatformAdmin(async (req, { user }) => {
   try {
     const { daysBack, threshold, limit } = parseQuery(
       req,
@@ -106,4 +94,5 @@ export const GET = withAuth(async (req, { user }) => {
       500
     );
   }
-});
+  })
+);

@@ -1,4 +1,5 @@
 import { PrismaClient } from "@prisma/client";
+import { PrismaPg } from "@prisma/adapter-pg";
 import type { RequestUser } from "@surety/shared";
 
 const globalForPrisma = globalThis as unknown as {
@@ -7,7 +8,8 @@ const globalForPrisma = globalThis as unknown as {
 
 function getPrismaClient(): PrismaClient {
   if (!globalForPrisma.prisma) {
-    globalForPrisma.prisma = new PrismaClient();
+    const adapter = new PrismaPg({ connectionString: process.env.DATABASE_URL! });
+    globalForPrisma.prisma = new PrismaClient({ adapter });
   }
   return globalForPrisma.prisma;
 }
@@ -25,6 +27,21 @@ export const prisma = new Proxy({} as PrismaClient, {
  * as session-local config values that the RLS policies read via helper functions.
  * The `true` flag in set_config makes them transaction-local.
  */
+/**
+ * Refresh the principal_report_summaries materialized view.
+ * Fire-and-forget — staleness of a few seconds is acceptable.
+ * Requires CONCURRENTLY-compatible unique index on the view.
+ */
+export function refreshReportSummaries() {
+  prisma
+    .$executeRawUnsafe(
+      `REFRESH MATERIALIZED VIEW CONCURRENTLY principal_report_summaries`
+    )
+    .catch((err) => {
+      console.error("[db] Failed to refresh materialized view:", err);
+    });
+}
+
 export async function withRLS<T>(
   user: RequestUser,
   fn: (tx: PrismaClient) => Promise<T>

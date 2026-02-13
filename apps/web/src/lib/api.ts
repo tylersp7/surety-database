@@ -138,6 +138,38 @@ export function withActiveSubscription(handler: AuthenticatedHandler) {
  * ```
  */
 
+/**
+ * Check if a user is a platform admin.
+ * Uses the PLATFORM_ADMIN_IDS env var (comma-separated user IDs).
+ * Falls back to org_admin role check when env var is unset (dev only).
+ */
+export function isPlatformAdmin(user: RequestUser): boolean {
+  const adminIds = (process.env.PLATFORM_ADMIN_IDS ?? "")
+    .split(",")
+    .filter(Boolean);
+  if (adminIds.length > 0) {
+    return adminIds.includes(user.userId);
+  }
+  // Dev fallback: allow org_admin when PLATFORM_ADMIN_IDS is unset
+  return user.role === "org_admin";
+}
+
+/**
+ * Require platform admin access. Must be used after withAuth.
+ * Returns 403 if user is not a platform admin.
+ */
+export function withPlatformAdmin(handler: AuthenticatedHandler) {
+  return async (
+    req: NextRequest,
+    ctx: ApiContext & { user: RequestUser }
+  ): Promise<NextResponse> => {
+    if (!isPlatformAdmin(ctx.user)) {
+      return apiError("FORBIDDEN", "Platform admin access required", 403);
+    }
+    return handler(req, ctx);
+  };
+}
+
 // ─── Request Parsing ────────────────────────────────────
 
 /**

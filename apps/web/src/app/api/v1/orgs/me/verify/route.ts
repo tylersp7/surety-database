@@ -18,6 +18,7 @@ export const POST = withAuth(async (_req, { user }) => {
     data: {
       verificationStatus: "pending",
       verificationNotes: "Verification documents submitted, awaiting review.",
+      onboardingStep: "verification_requested",
     },
     select: {
       id: true,

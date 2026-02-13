@@ -78,6 +78,13 @@ enum SubscriptionPlan {
   enterprise
 }
 
+enum OnboardingStep {
+  org_created
+  verification_requested
+  plan_selected
+  active
+}
+
 enum EvidenceScanStatus {
   pending
   clean
@@ -101,6 +108,7 @@ enum AuditAction {
   logout
   match_feedback
   payment_failed
+  verify_org
 }
 
 // ─── Models ─────────────────────────────────────────────
@@ -124,6 +132,7 @@ model Organization {
   subscriptionStatus   SubscriptionStatus?  @map("subscription_status")
   subscriptionPlan     SubscriptionPlan?    @map("subscription_plan")
   trialEndsAt          DateTime?            @map("trial_ends_at") @db.Timestamptz
+  onboardingStep       OnboardingStep       @default(org_created) @map("onboarding_step")
   createdAt            DateTime             @default(now()) @map("created_at") @db.Timestamptz
   updatedAt            DateTime             @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
 
@@ -317,6 +326,23 @@ model AuditLog {
   @@index([orgId, createdAt(sort: Desc)], map: "audit_logs_org_time_idx")
   @@index([action, createdAt(sort: Desc)], map: "audit_logs_action_time_idx")
   @@map("audit_logs")
+}
+
+model WebhookOutbox {
+  id          String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  eventType   String    @map("event_type")
+  payload     Json
+  webhookUrl  String    @map("webhook_url")
+  attempts    Int       @default(0)
+  maxAttempts Int       @default(3) @map("max_attempts")
+  status      String    @default("pending") // pending, sent, failed
+  lastError   String?   @map("last_error")
+  nextRetryAt DateTime  @default(now()) @map("next_retry_at") @db.Timestamptz
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  sentAt      DateTime? @map("sent_at") @db.Timestamptz
+
+  @@index([status, nextRetryAt], map: "webhook_outbox_status_retry_idx")
+  @@map("webhook_outbox")
 }
 
 model PrincipalMatchFeedback {

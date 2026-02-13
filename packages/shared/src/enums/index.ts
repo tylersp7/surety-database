@@ -82,6 +82,15 @@ export const SubscriptionPlan = {
 export type SubscriptionPlan =
   (typeof SubscriptionPlan)[keyof typeof SubscriptionPlan];
 
+export const OnboardingStep = {
+  org_created: "org_created",
+  verification_requested: "verification_requested",
+  plan_selected: "plan_selected",
+  active: "active",
+} as const;
+export type OnboardingStep =
+  (typeof OnboardingStep)[keyof typeof OnboardingStep];
+
 export const AuditAction = {
   search: "search",
   view_principal: "view_principal",
@@ -99,5 +108,6 @@ export const AuditAction = {
   logout: "logout",
   match_feedback: "match_feedback",
   payment_failed: "payment_failed",
+  verify_org: "verify_org",
 } as const;
 export type AuditAction = (typeof AuditAction)[keyof typeof AuditAction];

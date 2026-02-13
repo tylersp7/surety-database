@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect, useState } from "react";
 import { UserButton } from "@clerk/nextjs";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
@@ -7,6 +8,8 @@ import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
 import { ScrollArea } from "@/components/ui/scroll-area";
+import { Shield } from "lucide-react";
+import { apiFetch } from "@/lib/api-client";
 
 const navItems = [
   { href: "/app", label: "Dashboard", icon: "⌂" },
@@ -24,6 +27,13 @@ export default function DashboardLayout({
   children: React.ReactNode;
 }) {
   const pathname = usePathname();
+  const [isAdmin, setIsAdmin] = useState(false);
+
+  useEffect(() => {
+    apiFetch<{ isAdmin: boolean }>("/admin/status").then(({ data }) => {
+      if (data?.isAdmin) setIsAdmin(true);
+    });
+  }, []);
 
   return (
     <div className="min-h-screen flex">
@@ -62,6 +72,24 @@ export default function DashboardLayout({
                 </Button>
               );
             })}
+            {isAdmin && (
+              <>
+                <Separator className="my-2" />
+                <Button
+                  variant={pathname.startsWith("/app/admin") ? "secondary" : "ghost"}
+                  className={cn(
+                    "w-full justify-start gap-2 text-sm font-normal",
+                    pathname.startsWith("/app/admin") && "font-medium"
+                  )}
+                  asChild
+                >
+                  <Link href="/app/admin">
+                    <Shield className="h-3.5 w-3.5" />
+                    Admin
+                  </Link>
+                </Button>
+              </>
+            )}
           </nav>
         </ScrollArea>
         <Separator />

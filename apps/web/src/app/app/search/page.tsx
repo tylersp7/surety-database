@@ -15,6 +15,8 @@ import {
 } from "@/components/ui/select";
 import { Label } from "@/components/ui/label";
 import { Separator } from "@/components/ui/separator";
+import { ThumbsUp, ThumbsDown } from "lucide-react";
+import { toast } from "sonner";
 import { apiFetch } from "@/lib/api-client";
 import type { PrincipalSearchResult } from "@surety/shared";
 
@@ -54,6 +56,36 @@ function SearchContent() {
   const [results, setResults] = useState<PrincipalSearchResult[]>([]);
   const [searched, setSearched] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [feedbackGiven, setFeedbackGiven] = useState<Set<string>>(new Set());
+
+  async function handleFeedback(
+    e: React.MouseEvent,
+    result: PrincipalSearchResult,
+    confirmed: boolean,
+  ) {
+    e.stopPropagation();
+
+    const { error } = await apiFetch("/search/principals/feedback", {
+      method: "POST",
+      body: JSON.stringify({
+        principalId: result.principalId,
+        searchQuery: query,
+        matchTier: result.matchTier,
+        matchScore: result.matchConfidence,
+        confirmed,
+      }),
+    });
+
+    if (error) {
+      toast.error("Failed to submit feedback: " + error.message);
+      return;
+    }
+
+    setFeedbackGiven((prev) => new Set(prev).add(result.principalId));
+    toast.success(
+      confirmed ? "Match confirmed" : "Match rejected",
+    );
+  }
 
   async function handleSearch(e: React.FormEvent) {
     e.preventDefault();
@@ -209,12 +241,32 @@ function SearchContent() {
                       </div>
                     </div>
                     <div className="flex items-center gap-2 shrink-0">
+                      <Badge variant="outline" className="text-xs">
+                        {result.matchTier}
+                      </Badge>
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        className="h-7 w-7"
+                        disabled={feedbackGiven.has(result.principalId)}
+                        onClick={(e) => handleFeedback(e, result, true)}
+                        aria-label="Confirm match"
+                      >
+                        <ThumbsUp className="h-4 w-4" />
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        className="h-7 w-7"
+                        disabled={feedbackGiven.has(result.principalId)}
+                        onClick={(e) => handleFeedback(e, result, false)}
+                        aria-label="Reject match"
+                      >
+                        <ThumbsDown className="h-4 w-4" />
+                      </Button>
                       <Badge variant={confidenceColor(result.matchConfidence)}>
                         {confidenceLabel(result.matchConfidence)}{" "}
                         ({Math.round(result.matchConfidence * 100)}%)
-                      </Badge>
-                      <Badge variant="outline" className="text-xs">
-                        {result.matchTier}
                       </Badge>
                     </div>
                   </div>

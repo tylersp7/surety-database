@@ -1,5 +1,5 @@
 import { NextRequest } from "next/server";
-import { auth, currentUser } from "@clerk/nextjs/server";
+import { auth, clerkClient, currentUser } from "@clerk/nextjs/server";
 import { prisma } from "@/lib/db";
 import { apiSuccess, apiError, parseBody } from "@/lib/api";
 import { CreateOrgSchema } from "@surety/shared";
@@ -63,6 +63,19 @@ export async function POST(req: NextRequest) {
       });
 
       return { org, user };
+    });
+
+    // Embed org/role in Clerk metadata to skip DB query on future requests
+    const clerk = await clerkClient();
+    clerk.users.updateUserMetadata(clerkUserId, {
+      publicMetadata: {
+        userId: result.user.id,
+        orgId: result.org.id,
+        role: result.user.role,
+        orgVerified: false,
+      },
+    }).catch((err) => {
+      console.error("[orgs/signup] Failed to set Clerk metadata:", err);
     });
 
     return apiSuccess(

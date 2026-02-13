@@ -1,0 +1,108 @@
+import { NextRequest } from "next/server";
+import { prisma } from "@/lib/db";
+import { withAuth, withPlatformAdmin, apiSuccess, apiError } from "@/lib/api";
+import { logAudit } from "@/lib/audit";
+import { z } from "zod";
+
+const MergePrincipalsSchema = z.object({
+  keepId: z.string().uuid(),
+  mergeId: z.string().uuid(),
+});
+
+/**
+ * POST /api/v1/admin/principals/merge — Merge duplicate principals.
+ *
+ * Reassigns all reports, aliases, identifiers, disputes, and match feedback
+ * from mergeId → keepId, then soft-deletes the merged principal.
+ * Platform admin only.
+ */
+export const POST = withAuth(
+  withPlatformAdmin(async (req: NextRequest, { user }) => {
+    try {
+      const body = await req.json();
+      const { keepId, mergeId } = MergePrincipalsSchema.parse(body);
+
+      if (keepId === mergeId) {
+        return apiError("VALIDATION_ERROR", "Cannot merge a principal with itself", 400);
+      }
+
+      // Verify both principals exist
+      const [keep, merge] = await Promise.all([
+        prisma.principal.findUnique({ where: { id: keepId } }),
+        prisma.principal.findUnique({ where: { id: mergeId } }),
+      ]);
+
+      if (!keep) {
+        return apiError("NOT_FOUND", "Keep principal not found", 404);
+      }
+      if (!merge) {
+        return apiError("NOT_FOUND", "Merge principal not found", 404);
+      }
+
+      // Reassign all related records in a transaction
+      await prisma.$transaction([
+        // Move reports
+        prisma.report.updateMany({
+          where: { principalId: mergeId },
+          data: { principalId: keepId },
+        }),
+        // Move aliases (add merged principal's name as alias on keep)
+        prisma.principalAlias.updateMany({
+          where: { principalId: mergeId },
+          data: { principalId: keepId },
+        }),
+        // Create an alias for the merged principal's canonical name
+        prisma.principalAlias.create({
+          data: {
+            principalId: keepId,
+            alias: merge.canonicalName,
+            aliasNormalized: merge.nameNormalized,
+          },
+        }),
+        // Move identifiers
+        prisma.principalIdentifier.updateMany({
+          where: { principalId: mergeId },
+          data: { principalId: keepId },
+        }),
+        // Move disputes
+        prisma.dispute.updateMany({
+          where: { principalId: mergeId },
+          data: { principalId: keepId },
+        }),
+        // Move match feedback
+        prisma.principalMatchFeedback.updateMany({
+          where: { principalId: mergeId },
+          data: { principalId: keepId },
+        }),
+        // Soft-delete the merged principal by renaming
+        prisma.principal.update({
+          where: { id: mergeId },
+          data: {
+            canonicalName: `[MERGED] ${merge.canonicalName}`,
+            nameNormalized: `merged_${merge.nameNormalized}`,
+          },
+        }),
+      ]);
+
+      logAudit(user, "update_report", req, {
+        action: "principal_merge",
+        keepId,
+        mergeId,
+        keepName: keep.canonicalName,
+        mergeName: merge.canonicalName,
+      });
+
+      return apiSuccess({
+        keepId,
+        mergeId,
+        message: `Merged "${merge.canonicalName}" into "${keep.canonicalName}"`,
+      });
+    } catch (err) {
+      if (err instanceof Error && err.name === "ZodError") {
+        return apiError("VALIDATION_ERROR", "Invalid request body", 400, err);
+      }
+      console.error("[admin/principals/merge]", err);
+      return apiError("INTERNAL_ERROR", "Failed to merge principals", 500);
+    }
+  })
+);

@@ -1,5 +1,5 @@
 import { NextRequest } from "next/server";
-import { prisma } from "@/lib/db";
+import { prisma, refreshReportSummaries } from "@/lib/db";
 import {
   withAuth,
   withVerifiedOrg,
@@ -139,6 +139,11 @@ export const PATCH = withAuth(
             reportId,
             version: nextVersion,
           });
+
+          // Refresh materialized view when published report is amended
+          if (report.status === "published") {
+            refreshReportSummaries();
+          }
 
           return apiSuccess(serializeReport(updated));
         } catch (err) {
