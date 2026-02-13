@@ -20,22 +20,21 @@ export function logAudit(
   const userAgent = req.headers.get("user-agent");
   const timestamp = new Date().toISOString();
 
-  const entry = {
+  const data = {
     orgId: user.orgId,
     userId: user.userId,
     action,
     metadata: metadata ? JSON.parse(JSON.stringify(metadata)) : undefined,
     ip,
     userAgent,
-    timestamp,
   };
 
   // 1. Write to Postgres (primary)
   prisma.auditLog
-    .create({ data: entry })
+    .create({ data })
     .then(() => {
       // 2. Mirror to Supabase Storage (WORM) after Postgres succeeds
-      mirrorToStorage(entry);
+      mirrorToStorage({ ...data, timestamp });
     })
     .catch((err) => {
       console.error("[audit] Failed to write audit log:", err);
