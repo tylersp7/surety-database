@@ -19,7 +19,7 @@ import {
 } from "@surety/shared";
 import { z } from "zod";
 import { logAudit } from "@/lib/audit";
-import { serializeReport } from "@/lib/serialize";
+import { serializeReport, bigIntSafeJson } from "@/lib/serialize";
 
 // ─── Query schema for GET ────────────────────────────────
 
@@ -182,7 +182,7 @@ export const POST = withAuth(
             versionNum: 1,
             changedById: user.userId,
             changeSummary: "Initial draft created",
-            snapshotJson: JSON.parse(JSON.stringify(report)),
+            snapshotJson: bigIntSafeJson(report),
           },
         });
 

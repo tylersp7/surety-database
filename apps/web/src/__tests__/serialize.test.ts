@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { serializeReport } from "@/lib/serialize";
+import { serializeReport, bigIntSafeJson } from "@/lib/serialize";
 
 describe("serializeReport", () => {
   it("converts BigInt fields to Number", () => {
@@ -90,5 +90,52 @@ describe("serializeReport", () => {
     expect(typeof result.bondAmountCents).toBe("number");
     expect(result.claimPaidCents).toBeNull();
     expect(result.outstandingBalanceCents).toBeNull();
+  });
+});
+
+describe("bigIntSafeJson", () => {
+  it("converts BigInt values to numbers in JSON output", () => {
+    const obj = {
+      id: "abc",
+      bondAmountCents: BigInt(25_000_000),
+      claimPaidCents: BigInt(7_500_000),
+      status: "draft",
+    };
+
+    const result = bigIntSafeJson(obj);
+
+    expect(result.id).toBe("abc");
+    expect(result.bondAmountCents).toBe(25_000_000);
+    expect(result.claimPaidCents).toBe(7_500_000);
+    expect(result.status).toBe("draft");
+    expect(typeof result.bondAmountCents).toBe("number");
+  });
+
+  it("handles nested objects with BigInt", () => {
+    const obj = {
+      report: {
+        bondAmountCents: BigInt(100_000),
+      },
+      count: BigInt(5),
+    };
+
+    const result = bigIntSafeJson(obj);
+
+    expect(result.report.bondAmountCents).toBe(100_000);
+    expect(result.count).toBe(5);
+  });
+
+  it("handles null and undefined values", () => {
+    const obj = {
+      bondAmountCents: null,
+      claimPaidCents: undefined,
+      outstandingBalanceCents: BigInt(0),
+    };
+
+    const result = bigIntSafeJson(obj);
+
+    expect(result.bondAmountCents).toBeNull();
+    expect(result.claimPaidCents).toBeUndefined();
+    expect(result.outstandingBalanceCents).toBe(0);
   });
 });

@@ -10,7 +10,7 @@ import {
 } from "@/lib/api";
 import { UpdateReportSchema, REPORT_DISPLAY_WINDOW_YEARS } from "@surety/shared";
 import { logAudit } from "@/lib/audit";
-import { serializeReport } from "@/lib/serialize";
+import { serializeReport, bigIntSafeJson } from "@/lib/serialize";
 
 /**
  * GET /api/v1/reports/:reportId — Report detail.
@@ -124,13 +124,11 @@ export const PATCH = withAuth(
                 versionNum: nextVersion,
                 changedById: user.userId,
                 changeSummary: data.changeSummary ?? "Report updated",
-                snapshotJson: JSON.parse(
-                  JSON.stringify({
+                snapshotJson: bigIntSafeJson({
                     ...report,
                     ...data,
                     eventDate: data.eventDate ?? report.eventDate,
-                  })
-                ),
+                  }),
               },
             }),
           ]);
