@@ -66,7 +66,15 @@ export const GET = withAuth(
 
     logAudit(user, "view_report", req, { reportId });
 
-    return apiSuccess(serializeReport(report));
+    // Flatten principal into top-level fields to match frontend interface
+    const { principal, evidence, ...rest } = report;
+    return apiSuccess({
+      ...serializeReport(rest),
+      principalId: principal.id,
+      principalName: principal.canonicalName,
+      principalType: principal.principalType,
+      evidence,
+    });
   })
 );
 

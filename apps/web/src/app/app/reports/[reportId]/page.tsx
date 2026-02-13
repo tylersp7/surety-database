@@ -90,10 +90,14 @@ export default function ReportDetailPage() {
 
   useEffect(() => {
     Promise.all([
-      apiFetch<ReportDetail>(`/reports/${reportId}`),
+      apiFetch<ReportDetail & { evidence?: EvidenceFile[] }>(`/reports/${reportId}`),
       apiFetch<{ versions: ReportVersion[] }>(`/reports/${reportId}/versions`),
     ]).then(([reportRes, versionsRes]) => {
-      if (reportRes.data) setReport(reportRes.data);
+      if (reportRes.data) {
+        const { evidence: ev, ...rest } = reportRes.data;
+        setReport(rest);
+        if (ev) setEvidence(ev);
+      }
       if (versionsRes.data) setVersions(versionsRes.data.versions);
       setLoading(false);
     });
@@ -101,11 +105,15 @@ export default function ReportDetailPage() {
 
   async function handleAction(action: "submit" | "approve" | "retract") {
     setActionLoading(true);
-    const { data, error } = await apiFetch<ReportDetail>(
+    const { error } = await apiFetch(
       `/reports/${reportId}/${action}`,
       { method: "POST" }
     );
-    if (data) setReport(data);
+    if (!error) {
+      // Re-fetch full report to get updated state
+      const { data } = await apiFetch<ReportDetail>(`/reports/${reportId}`);
+      if (data) setReport(data);
+    }
     setActionLoading(false);
   }
 
