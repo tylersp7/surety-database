@@ -188,6 +188,14 @@ export const MatchFeedbackSchema = z.object({
   confirmed: z.boolean(),
 });
 
+// --- FEIN Lookup ---
+
+export const FeinLookupSchema = z.object({
+  fein: z.string().regex(/^\d{2}-?\d{7}$/, "Must be 9 digits (XX-XXXXXXX)"),
+  validateExternal: z.boolean().default(false),
+  enrichData: z.boolean().default(false),
+});
+
 // --- Audit ---
 
 export const AuditQuerySchema = z.object({
@@ -214,4 +222,5 @@ export type ConfirmUpload = z.infer<typeof ConfirmUploadSchema>;
 export type CreateDispute = z.infer<typeof CreateDisputeSchema>;
 export type UpdateDispute = z.infer<typeof UpdateDisputeSchema>;
 export type MatchFeedback = z.infer<typeof MatchFeedbackSchema>;
+export type FeinLookup = z.infer<typeof FeinLookupSchema>;
 export type AuditQuery = z.infer<typeof AuditQuerySchema>;

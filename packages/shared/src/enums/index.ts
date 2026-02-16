@@ -127,5 +127,6 @@ export const AuditAction = {
   verify_org: "verify_org",
   upload_evidence: "upload_evidence",
   principal_merge: "principal_merge",
+  fein_lookup: "fein_lookup",
 } as const;
 export type AuditAction = (typeof AuditAction)[keyof typeof AuditAction];

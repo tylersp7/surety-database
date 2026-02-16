@@ -50,4 +50,10 @@ export interface PrincipalSearchResult {
     defaultCount: number;
     mostRecentEventDate: string | null;
   };
+  /** FEIN external validation status, if available */
+  feinValidation?: {
+    isValid: boolean | null;
+    provider: string | null;
+    validatedAt: string;
+  } | null;
 }

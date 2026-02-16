@@ -37,7 +37,11 @@
     "PLATFORM_ADMIN_IDS",
     "CRON_SECRET",
     "SSN_ENCRYPTION_KEY",
-    "SSN_HMAC_KEY"
+    "SSN_HMAC_KEY",
+    "FEIN_PROVIDER",
+    "EINSEARCH_API_KEY",
+    "TAXIDPRO_API_KEY",
+    "FEIN_CACHE_DAYS"
   ],
   "tasks": {
     "build": {

@@ -99,6 +99,13 @@ export const GET = withAuth(
         state: e.state,
         createdAt: e.createdAt.toISOString(),
       })),
+      feinValidation: principal.feinValidatedAt
+        ? {
+            isValid: principal.feinIsValid,
+            provider: principal.feinValidProvider,
+            validatedAt: principal.feinValidatedAt.toISOString(),
+          }
+        : null,
     });
   })
 );

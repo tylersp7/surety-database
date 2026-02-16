@@ -76,6 +76,9 @@ Each wraps the next, extracting auth context and returning 401/403 as needed. De
 ### BigInt Serialization
 `serializeReport()` in `lib/serialize.ts` — converts Prisma BigInt monetary fields to plain numbers for JSON responses.
 
+### FEIN Validation
+`validateFein()` in `lib/fein-provider.ts` — optional external FEIN validation with provider abstraction (EINSearch, TaxIdPro). Results cached in `fein_validation_cache` table (90-day TTL). Gracefully returns null if no provider configured.
+
 ## File Locations
 
 | What | Where |
@@ -106,9 +109,11 @@ Each wraps the next, extracting auth context and returning 401/403 as needed. De
 | `/api/v1/reports/[id]/evidence/*` | POST | withAuth, subscription |
 | `/api/v1/search/principals` | GET | withAuth, verifiedOrg, subscription |
 | `/api/v1/search/principals/feedback` | POST | withAuth |
+| `/api/v1/fein/lookup` | POST | withAuth, verifiedOrg, subscription |
 | `/api/v1/disputes` | GET, POST | withAuth (+ IP rate limit on POST) |
 | `/api/v1/billing/checkout` | POST | withAuth |
 | `/api/v1/admin/principals/duplicates` | GET, POST | platform admin only |
+| `/api/v1/admin/fein-validations` | GET | platform admin only |
 | `/api/v1/admin/webhooks` | GET | platform admin only |
 | `/api/v1/admin/alerts` | GET | platform admin only |
 | `/api/v1/admin/cron-logs` | GET | platform admin only |
@@ -134,7 +139,7 @@ Each wraps the next, extracting auth context and returning 401/403 as needed. De
 
 All env vars are documented in `.env.example`. Required for Vercel:
 - **Required:** DATABASE_URL, CLERK keys, SUPABASE_URL + SERVICE_ROLE_KEY, STRIPE keys, NEXT_PUBLIC_APP_URL
-- **Optional (graceful degradation):** UPSTASH_REDIS_*, N8N_*, PLATFORM_ADMIN_IDS, ANTHROPIC_API_KEY, NARRATIVE_MIN_SCORE
+- **Optional (graceful degradation):** UPSTASH_REDIS_*, N8N_*, PLATFORM_ADMIN_IDS, ANTHROPIC_API_KEY, NARRATIVE_MIN_SCORE, FEIN_PROVIDER, EINSEARCH_API_KEY, TAXIDPRO_API_KEY, FEIN_CACHE_DAYS
 
 ## Legal Sensitivity
 

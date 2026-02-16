@@ -125,6 +125,7 @@ enum AuditAction {
   verify_org
   upload_evidence
   principal_merge
+  fein_lookup
 }
 
 // ─── Models ─────────────────────────────────────────────
@@ -214,6 +215,11 @@ model Principal {
   reports       Report[]
   disputes      Dispute[]
   matchFeedback PrincipalMatchFeedback[]
+
+  // FEIN external validation tracking
+  feinValidatedAt   DateTime? @map("fein_validated_at") @db.Timestamptz
+  feinIsValid       Boolean?  @map("fein_is_valid")
+  feinValidProvider String?   @map("fein_valid_provider")
 
   @@index([state], map: "principals_state_idx")
   @@index([ssnLastFourHash], map: "principals_ssn_hash_idx")
@@ -428,4 +434,20 @@ model CronExecutionLog {
 
   @@index([jobName, startedAt(sort: Desc)], map: "cron_logs_job_time_idx")
   @@map("cron_execution_logs")
+}
+
+model FeinValidationCache {
+  id           String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  fein         String   @unique
+  isValid      Boolean  @map("is_valid")
+  provider     String
+  businessName String?  @map("business_name")
+  address      Json?
+  officers     Json?
+  metadata     Json?
+  validatedAt  DateTime @default(now()) @map("validated_at") @db.Timestamptz
+  expiresAt    DateTime @map("expires_at") @db.Timestamptz
+
+  @@index([expiresAt], map: "fein_cache_expires_idx")
+  @@map("fein_validation_cache")
 }

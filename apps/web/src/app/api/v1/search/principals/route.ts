@@ -472,26 +472,44 @@ export const POST = withAuth(
         }
       }
 
-      // ─── Batch-Load Report Summaries ───
+      // ─── Batch-Load Report Summaries + FEIN Validation ───
       const allPrincipalIds = Array.from(candidates.keys());
       const summaryMap = new Map<string, PrincipalSearchResult["summary"]>();
+      const feinValidationMap = new Map<
+        string,
+        { isValid: boolean | null; provider: string | null; validatedAt: string }
+      >();
 
       if (allPrincipalIds.length > 0) {
-        const reportAggregations = await prisma.$queryRaw<
-          Array<{
-            principal_id: string;
-            event_type: string;
-            count: number;
-            max_date: Date | null;
-          }>
-        >`
-          SELECT principal_id, event_type, COUNT(*)::int AS count, MAX(event_date) AS max_date
-          FROM reports
-          WHERE principal_id = ANY(${allPrincipalIds}::uuid[])
-            AND status IN ('published', 'amended')
-            AND event_date >= ${displayWindowCutoff()}
-          GROUP BY principal_id, event_type
-        `;
+        const [reportAggregations, feinValidations] = await Promise.all([
+          prisma.$queryRaw<
+            Array<{
+              principal_id: string;
+              event_type: string;
+              count: number;
+              max_date: Date | null;
+            }>
+          >`
+            SELECT principal_id, event_type, COUNT(*)::int AS count, MAX(event_date) AS max_date
+            FROM reports
+            WHERE principal_id = ANY(${allPrincipalIds}::uuid[])
+              AND status IN ('published', 'amended')
+              AND event_date >= ${displayWindowCutoff()}
+            GROUP BY principal_id, event_type
+          `,
+          prisma.principal.findMany({
+            where: {
+              id: { in: allPrincipalIds },
+              feinValidatedAt: { not: null },
+            },
+            select: {
+              id: true,
+              feinIsValid: true,
+              feinValidProvider: true,
+              feinValidatedAt: true,
+            },
+          }),
+        ]);
 
         for (const row of reportAggregations) {
           let entry = summaryMap.get(row.principal_id);
@@ -507,6 +525,16 @@ export const POST = withAuth(
             if (!entry.mostRecentEventDate || dateStr > entry.mostRecentEventDate) {
               entry.mostRecentEventDate = dateStr;
             }
+          }
+        }
+
+        for (const fv of feinValidations) {
+          if (fv.feinValidatedAt) {
+            feinValidationMap.set(fv.id, {
+              isValid: fv.feinIsValid,
+              provider: fv.feinValidProvider,
+              validatedAt: fv.feinValidatedAt.toISOString(),
+            });
           }
         }
       }
@@ -525,6 +553,7 @@ export const POST = withAuth(
           defaultCount: 0,
           mostRecentEventDate: null,
         },
+        feinValidation: feinValidationMap.get(c.principalId) ?? null,
       }));
 
       // Sort by confidence desc, paginate
