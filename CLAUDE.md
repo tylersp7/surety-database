@@ -109,6 +109,9 @@ Each wraps the next, extracting auth context and returning 401/403 as needed. De
 | `/api/v1/disputes` | GET, POST | withAuth (+ IP rate limit on POST) |
 | `/api/v1/billing/checkout` | POST | withAuth |
 | `/api/v1/admin/principals/duplicates` | GET, POST | platform admin only |
+| `/api/v1/admin/webhooks` | GET | platform admin only |
+| `/api/v1/admin/alerts` | GET | platform admin only |
+| `/api/v1/admin/cron-logs` | GET | platform admin only |
 | `/api/v1/health` | GET | none (includes DB check) |
 | `/api/v1/webhooks/clerk` | POST | Svix signature |
 | `/api/v1/webhooks/stripe` | POST | Stripe signature |
@@ -131,7 +134,7 @@ Each wraps the next, extracting auth context and returning 401/403 as needed. De
 
 All env vars are documented in `.env.example`. Required for Vercel:
 - **Required:** DATABASE_URL, CLERK keys, SUPABASE_URL + SERVICE_ROLE_KEY, STRIPE keys, NEXT_PUBLIC_APP_URL
-- **Optional (graceful degradation):** UPSTASH_REDIS_*, N8N_*, PLATFORM_ADMIN_IDS
+- **Optional (graceful degradation):** UPSTASH_REDIS_*, N8N_*, PLATFORM_ADMIN_IDS, ANTHROPIC_API_KEY, NARRATIVE_MIN_SCORE
 
 ## Legal Sensitivity
 
