@@ -15,7 +15,7 @@ import {
 } from "@/components/ui/select";
 import { Label } from "@/components/ui/label";
 import { Separator } from "@/components/ui/separator";
-import { ThumbsUp, ThumbsDown } from "lucide-react";
+import { ThumbsUp, ThumbsDown, ChevronDown, ChevronUp, Lightbulb } from "lucide-react";
 import { toast } from "sonner";
 import { apiFetch } from "@/lib/api-client";
 import type { PrincipalSearchResult } from "@surety/shared";
@@ -26,6 +26,20 @@ const US_STATES = [
   "NM","NY","NC","ND","OH","OK","OR","PA","RI","SC","SD","TN","TX","UT","VT",
   "VA","WA","WV","WI","WY","DC",
 ];
+
+const SIGNAL_LABELS: Record<string, { label: string; variant: "default" | "secondary" | "outline" }> = {
+  ssn: { label: "SSN Match", variant: "default" },
+  ssn_associate: { label: "SSN (Associate)", variant: "default" },
+  license: { label: "License", variant: "default" },
+  fein: { label: "FEIN", variant: "default" },
+  phone: { label: "Phone", variant: "secondary" },
+  name_exact: { label: "Exact Name", variant: "secondary" },
+  name_fuzzy: { label: "Fuzzy Name", variant: "outline" },
+  alias: { label: "Alias", variant: "outline" },
+  spouse: { label: "Spouse", variant: "outline" },
+  associate: { label: "Associate", variant: "outline" },
+  network_associate: { label: "Network", variant: "outline" },
+};
 
 function confidenceColor(score: number): "default" | "secondary" | "outline" | "destructive" {
   if (score >= 0.9) return "default";
@@ -53,6 +67,11 @@ function SearchContent() {
   const [query, setQuery] = useState(searchParams.get("q") ?? "");
   const [state, setState] = useState("");
   const [licenseNumber, setLicenseNumber] = useState("");
+  const [ssnLastFour, setSsnLastFour] = useState("");
+  const [fein, setFein] = useState("");
+  const [phoneNumber, setPhoneNumber] = useState("");
+  const [showAdvanced, setShowAdvanced] = useState(false);
+  const [showTips, setShowTips] = useState(false);
   const [results, setResults] = useState<PrincipalSearchResult[]>([]);
   const [searched, setSearched] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -103,6 +122,9 @@ function SearchContent() {
         query: query.trim(),
         state: state || undefined,
         licenseNumber: licenseNumber || undefined,
+        ssnLastFour: ssnLastFour || undefined,
+        fein: fein || undefined,
+        phoneNumber: phoneNumber || undefined,
       }),
     });
 
@@ -122,9 +144,50 @@ function SearchContent() {
       <div>
         <h1 className="text-2xl font-bold tracking-tight">Search Principals</h1>
         <p className="text-muted-foreground text-sm">
-          Find contractors and businesses by name, state, or license number.
+          Search for contractors and businesses by name, identifiers, or known associates.
         </p>
       </div>
+
+      {/* Evasion Tips Panel */}
+      <Card className="border-dashed">
+        <button
+          type="button"
+          onClick={() => setShowTips(!showTips)}
+          className="w-full px-6 py-3 flex items-center justify-between text-left"
+        >
+          <div className="flex items-center gap-2">
+            <Lightbulb className="h-4 w-4 text-amber-500" />
+            <span className="text-sm font-medium">Search Tips: Catching Evasion</span>
+          </div>
+          {showTips ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
+        </button>
+        {showTips && (
+          <CardContent className="pt-0 pb-4">
+            <ul className="space-y-2 text-sm text-muted-foreground">
+              <li className="flex gap-2">
+                <span className="text-amber-500 shrink-0">•</span>
+                <span><strong>Search without a state filter</strong> — principals often relocate after a default to get a fresh license</span>
+              </li>
+              <li className="flex gap-2">
+                <span className="text-amber-500 shrink-0">•</span>
+                <span><strong>Try name variations</strong> — abbreviations, initials, maiden names (e.g., "J Smith" vs "John Smith")</span>
+              </li>
+              <li className="flex gap-2">
+                <span className="text-amber-500 shrink-0">•</span>
+                <span><strong>Always include SSN or FEIN when available</strong> — these catch name changes and re-incorporations with near-certainty</span>
+              </li>
+              <li className="flex gap-2">
+                <span className="text-amber-500 shrink-0">•</span>
+                <span><strong>Review Medium and Low confidence matches</strong> — contractors who change names often surface at 60-70% confidence</span>
+              </li>
+              <li className="flex gap-2">
+                <span className="text-amber-500 shrink-0">•</span>
+                <span><strong>Check associate connections</strong> — click through to principal details and look for shared owners, officers, or spouses across entities</span>
+              </li>
+            </ul>
+          </CardContent>
+        )}
+      </Card>
 
       {/* Search Form */}
       <Card>
@@ -173,6 +236,53 @@ function SearchContent() {
                 </Button>
               </div>
             </div>
+
+            {/* Advanced Search Toggle */}
+            <button
+              type="button"
+              onClick={() => setShowAdvanced(!showAdvanced)}
+              className="text-sm text-muted-foreground hover:text-foreground flex items-center gap-1"
+            >
+              {showAdvanced ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
+              Advanced Search
+            </button>
+
+            {/* Advanced Search Fields */}
+            {showAdvanced && (
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                <div className="space-y-2">
+                  <Label htmlFor="ssnLastFour">SSN Last 4 (optional)</Label>
+                  <Input
+                    id="ssnLastFour"
+                    placeholder="1234"
+                    value={ssnLastFour}
+                    onChange={(e) => setSsnLastFour(e.target.value)}
+                    maxLength={4}
+                  />
+                  <p className="text-xs text-muted-foreground mt-1">Deterministic match — catches name changes and re-incorporations</p>
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="fein">Federal EIN (optional)</Label>
+                  <Input
+                    id="fein"
+                    placeholder="XX-XXXXXXX"
+                    value={fein}
+                    onChange={(e) => setFein(e.target.value)}
+                  />
+                  <p className="text-xs text-muted-foreground mt-1">Matches across business entities</p>
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="phoneNumber">Phone Number (optional)</Label>
+                  <Input
+                    id="phoneNumber"
+                    placeholder="(555) 123-4567"
+                    value={phoneNumber}
+                    onChange={(e) => setPhoneNumber(e.target.value)}
+                  />
+                  <p className="text-xs text-muted-foreground mt-1">Often stays the same across entity changes</p>
+                </div>
+              </div>
+            )}
           </form>
         </CardContent>
       </Card>
@@ -193,10 +303,32 @@ function SearchContent() {
 
           {results.length === 0 ? (
             <Card>
-              <CardContent className="py-12 text-center">
-                <p className="text-muted-foreground">
-                  No principals found matching your search criteria.
-                </p>
+              <CardContent className="py-8 space-y-4">
+                <p className="text-center font-medium">No principals found</p>
+                <div className="max-w-md mx-auto space-y-2 text-sm text-muted-foreground">
+                  <p className="font-medium text-foreground">This doesn't mean no risk. Try:</p>
+                  <ul className="space-y-1.5">
+                    <li className="flex gap-2">
+                      <span>1.</span>
+                      <span><strong>Remove the state filter</strong> — the principal may have relocated after a previous default</span>
+                    </li>
+                    <li className="flex gap-2">
+                      <span>2.</span>
+                      <span><strong>Try shorter name fragments</strong> — search "Smith" instead of "Smith Construction LLC"</span>
+                    </li>
+                    <li className="flex gap-2">
+                      <span>3.</span>
+                      <span><strong>Use SSN or FEIN in Advanced Search</strong> — these identifiers catch name changes and re-incorporations</span>
+                    </li>
+                    <li className="flex gap-2">
+                      <span>4.</span>
+                      <span><strong>Try alternate spellings or initials</strong> — "J Smith" instead of "John Smith"</span>
+                    </li>
+                  </ul>
+                  <p className="text-xs mt-3 pt-3 border-t">
+                    No results may simply mean this principal hasn't been reported yet by any surety in the network.
+                  </p>
+                </div>
               </CardContent>
             </Card>
           ) : (
@@ -239,6 +371,19 @@ function SearchContent() {
                           </span>
                         )}
                       </div>
+                      {result.matchSignals && result.matchSignals.length > 0 && (
+                        <div className="flex items-center gap-1 mt-1 flex-wrap">
+                          <span className="text-xs text-muted-foreground mr-1">Matched:</span>
+                          {result.matchSignals.map((signal) => {
+                            const info = SIGNAL_LABELS[signal];
+                            return info ? (
+                              <Badge key={signal} variant={info.variant} className="text-[10px] px-1.5 py-0">
+                                {info.label}
+                              </Badge>
+                            ) : null;
+                          })}
+                        </div>
+                      )}
                     </div>
                     <div className="flex items-center gap-2 shrink-0">
                       <Badge variant="outline" className="text-xs">

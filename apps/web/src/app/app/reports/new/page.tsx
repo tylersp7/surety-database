@@ -18,6 +18,7 @@ import { Badge } from "@/components/ui/badge";
 import { Separator } from "@/components/ui/separator";
 import { Progress } from "@/components/ui/progress";
 import { toast } from "sonner";
+import { Plus, X } from "lucide-react";
 import { apiFetch } from "@/lib/api-client";
 import {
   BondType,
@@ -42,8 +43,24 @@ const STEPS = [
   "Review",
 ];
 
+const RELATIONSHIP_OPTIONS = [
+  "owner",
+  "spouse",
+  "partner",
+  "officer",
+  "registered_agent",
+  "guarantor",
+  "director",
+] as const;
+
 function formatEnum(val: string) {
   return val.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
+}
+
+interface Associate {
+  name: string;
+  relationship: string;
+  ssnLastFour: string;
 }
 
 interface FormData {
@@ -54,6 +71,13 @@ interface FormData {
   licenseNumber: string;
   licenseState: string;
   aliases: string;
+  // Step 1: Identifiers (anti-evasion)
+  ssnLastFour: string;
+  fein: string;
+  phoneNumber: string;
+  dateOfBirth: string;
+  spouseName: string;
+  associates: Associate[];
   // Step 2: Event
   bondType: string;
   eventType: string;
@@ -77,6 +101,12 @@ const initialForm: FormData = {
   licenseNumber: "",
   licenseState: "",
   aliases: "",
+  ssnLastFour: "",
+  fein: "",
+  phoneNumber: "",
+  dateOfBirth: "",
+  spouseName: "",
+  associates: [],
   bondType: "",
   eventType: "",
   jurisdictionState: "",
@@ -100,10 +130,19 @@ export default function NewReportPage() {
     setForm((prev) => ({ ...prev, [field]: value }));
   }
 
+  function updateAssociates(associates: Associate[]) {
+    setForm((prev) => ({ ...prev, associates }));
+  }
+
   function canAdvance(): boolean {
     switch (step) {
-      case 0:
-        return !!form.principalName && !!form.principalState;
+      case 0: {
+        const base = !!form.principalName && !!form.principalState;
+        if (form.principalType === "individual") {
+          return base && /^\d{4}$/.test(form.ssnLastFour);
+        }
+        return base;
+      }
       case 1:
         return !!form.bondType && !!form.eventType && !!form.jurisdictionState && !!form.eventDate;
       case 2:
@@ -127,6 +166,14 @@ export default function NewReportPage() {
       .map((a) => a.trim())
       .filter(Boolean);
 
+    const validAssociates = form.associates
+      .filter((a) => a.name.trim())
+      .map((a) => ({
+        name: a.name.trim(),
+        relationship: a.relationship,
+        ssnLastFour: a.ssnLastFour || undefined,
+      }));
+
     const { data, error } = await apiFetch<{ reportId: string }>("/reports", {
       method: "POST",
       body: JSON.stringify({
@@ -136,6 +183,12 @@ export default function NewReportPage() {
           state: form.principalState,
           identifiers,
           aliases: aliasList.length > 0 ? aliasList : undefined,
+          ssnLastFour: form.ssnLastFour || undefined,
+          fein: form.fein || undefined,
+          phoneNumber: form.phoneNumber || undefined,
+          dateOfBirth: form.dateOfBirth || undefined,
+          spouseName: form.spouseName || undefined,
+          associates: validAssociates.length > 0 ? validAssociates : undefined,
         },
         bondType: form.bondType,
         eventType: form.eventType,
@@ -186,7 +239,7 @@ export default function NewReportPage() {
       <Card>
         <CardContent className="pt-6 space-y-4">
           {step === 0 && (
-            <StepPrincipal form={form} update={update} />
+            <StepPrincipal form={form} update={update} updateAssociates={updateAssociates} />
           )}
           {step === 1 && (
             <StepEventDetails form={form} update={update} />
@@ -231,12 +284,35 @@ export default function NewReportPage() {
 function StepPrincipal({
   form,
   update,
+  updateAssociates,
 }: {
   form: FormData;
   update: (k: keyof FormData, v: string | boolean) => void;
+  updateAssociates: (associates: Associate[]) => void;
 }) {
+  function addAssociate() {
+    if (form.associates.length >= 5) return;
+    updateAssociates([...form.associates, { name: "", relationship: "owner", ssnLastFour: "" }]);
+  }
+
+  function removeAssociate(index: number) {
+    updateAssociates(form.associates.filter((_, i) => i !== index));
+  }
+
+  function updateAssociate(index: number, field: keyof Associate, value: string) {
+    const updated = form.associates.map((a, i) =>
+      i === index ? { ...a, [field]: value } : a
+    );
+    updateAssociates(updated);
+  }
+
   return (
     <>
+      {/* Step guidance callout */}
+      <div className="text-sm text-muted-foreground bg-muted/30 border rounded-md p-3 mb-4">
+        <p>Report the principal&apos;s legal name exactly as it appears on the bond. Add every known alias, DBA, or prior business name — this data helps catch contractors who re-incorporate to avoid detection.</p>
+      </div>
+
       <div className="grid grid-cols-2 gap-4">
         <div className="col-span-2 space-y-2">
           <Label>Principal / Business Name *</Label>
@@ -298,6 +374,143 @@ function StepPrincipal({
           onChange={(e) => update("aliases", e.target.value)}
         />
       </div>
+
+      {/* Identifiers Section */}
+      <Separator />
+      <div className="text-sm text-muted-foreground bg-blue-50/5 border rounded-md p-4 mb-2">
+        <p>Identifiers are the most powerful tool for catching evasion. Contractors who default often re-incorporate under a new business name — but their SSN, FEIN, and phone number usually stay the same.</p>
+      </div>
+
+      <div className="grid grid-cols-2 gap-4">
+        {form.principalType === "business" && (
+          <div className="space-y-2">
+            <Label>Federal EIN (optional)</Label>
+            <Input
+              placeholder="XX-XXXXXXX"
+              value={form.fein}
+              onChange={(e) => update("fein", e.target.value)}
+            />
+            <p className="text-xs text-muted-foreground">Matches across entities even when business names differ</p>
+          </div>
+        )}
+        {form.principalType === "individual" && (
+          <div className="space-y-2">
+            <Label>SSN Last 4 Digits *</Label>
+            <Input
+              placeholder="1234"
+              maxLength={4}
+              value={form.ssnLastFour}
+              onChange={(e) => {
+                const val = e.target.value.replace(/\D/g, "").slice(0, 4);
+                update("ssnLastFour", val);
+              }}
+            />
+            <p className="text-xs text-muted-foreground">Encrypted at rest. Used only for matching, never displayed in full. Required for individuals.</p>
+          </div>
+        )}
+        <div className="space-y-2">
+          <Label>Phone Number (optional)</Label>
+          <Input
+            placeholder="(555) 123-4567"
+            value={form.phoneNumber}
+            onChange={(e) => update("phoneNumber", e.target.value)}
+          />
+        </div>
+        {form.principalType === "individual" && (
+          <div className="space-y-2">
+            <Label>Date of Birth (optional)</Label>
+            <Input
+              type="date"
+              value={form.dateOfBirth}
+              onChange={(e) => update("dateOfBirth", e.target.value)}
+            />
+          </div>
+        )}
+      </div>
+
+      {/* Spouse Field */}
+      {form.principalType === "individual" && (
+        <>
+          <div className="space-y-2">
+            <Label>Spouse Name (optional)</Label>
+            <Input
+              placeholder="e.g. Jane Doe"
+              value={form.spouseName}
+              onChange={(e) => update("spouseName", e.target.value)}
+            />
+            <p className="text-xs text-muted-foreground">Catches evasion via family fronts — when a defaulted contractor opens a new entity under a spouse&apos;s name</p>
+          </div>
+        </>
+      )}
+
+      {/* Associates Section */}
+      <Separator />
+      <div className="text-sm text-muted-foreground bg-muted/30 border rounded-md p-3 mb-2">
+        <p>Known Associates — Who else is involved? Contractors often operate through family members or business partners after a default. Including owners, officers, spouses, and guarantors helps the entire surety community detect evasion.</p>
+      </div>
+
+      <div className="space-y-3">
+        {form.associates.map((associate, index) => (
+          <div key={index} className="grid grid-cols-[1fr_1fr_auto_auto] gap-2 items-end">
+            <div className="space-y-1">
+              <Label className="text-xs">Name *</Label>
+              <Input
+                placeholder="Associate name"
+                value={associate.name}
+                onChange={(e) => updateAssociate(index, "name", e.target.value)}
+              />
+            </div>
+            <div className="space-y-1">
+              <Label className="text-xs">Relationship</Label>
+              <Select
+                value={associate.relationship}
+                onValueChange={(v) => updateAssociate(index, "relationship", v)}
+              >
+                <SelectTrigger><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  {RELATIONSHIP_OPTIONS.map((r) => (
+                    <SelectItem key={r} value={r}>{formatEnum(r)}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="space-y-1">
+              <Label className="text-xs">SSN Last 4</Label>
+              <Input
+                placeholder="1234"
+                maxLength={4}
+                className="w-20"
+                value={associate.ssnLastFour}
+                onChange={(e) => {
+                  const val = e.target.value.replace(/\D/g, "").slice(0, 4);
+                  updateAssociate(index, "ssnLastFour", val);
+                }}
+              />
+            </div>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              onClick={() => removeAssociate(index)}
+              className="text-muted-foreground hover:text-destructive"
+            >
+              <X className="h-4 w-4" />
+            </Button>
+          </div>
+        ))}
+        {form.associates.length < 5 && (
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={addAssociate}
+            className="mt-1"
+          >
+            <Plus className="h-4 w-4 mr-1" />
+            Add Associate
+          </Button>
+        )}
+      </div>
     </>
   );
 }
@@ -310,49 +523,56 @@ function StepEventDetails({
   update: (k: keyof FormData, v: string | boolean) => void;
 }) {
   return (
-    <div className="grid grid-cols-2 gap-4">
-      <div className="space-y-2">
-        <Label>Bond Type *</Label>
-        <Select value={form.bondType} onValueChange={(v) => update("bondType", v)}>
-          <SelectTrigger><SelectValue placeholder="Select bond type" /></SelectTrigger>
-          <SelectContent>
-            {Object.values(BondType).map((bt) => (
-              <SelectItem key={bt} value={bt}>{formatEnum(bt)}</SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+    <>
+      {/* Step guidance callout */}
+      <div className="text-sm text-muted-foreground bg-muted/30 border rounded-md p-3 mb-4">
+        <p>Select the specific event type that matches your records. Accurate classification helps the surety community assess risk.</p>
       </div>
-      <div className="space-y-2">
-        <Label>Event Type *</Label>
-        <Select value={form.eventType} onValueChange={(v) => update("eventType", v)}>
-          <SelectTrigger><SelectValue placeholder="Select event type" /></SelectTrigger>
-          <SelectContent>
-            {Object.values(EventType).map((et) => (
-              <SelectItem key={et} value={et}>{formatEnum(et)}</SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+
+      <div className="grid grid-cols-2 gap-4">
+        <div className="space-y-2">
+          <Label>Bond Type *</Label>
+          <Select value={form.bondType} onValueChange={(v) => update("bondType", v)}>
+            <SelectTrigger><SelectValue placeholder="Select bond type" /></SelectTrigger>
+            <SelectContent>
+              {Object.values(BondType).map((bt) => (
+                <SelectItem key={bt} value={bt}>{formatEnum(bt)}</SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+        <div className="space-y-2">
+          <Label>Event Type *</Label>
+          <Select value={form.eventType} onValueChange={(v) => update("eventType", v)}>
+            <SelectTrigger><SelectValue placeholder="Select event type" /></SelectTrigger>
+            <SelectContent>
+              {Object.values(EventType).map((et) => (
+                <SelectItem key={et} value={et}>{formatEnum(et)}</SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+        <div className="space-y-2">
+          <Label>Jurisdiction State *</Label>
+          <Select value={form.jurisdictionState} onValueChange={(v) => update("jurisdictionState", v)}>
+            <SelectTrigger><SelectValue placeholder="Select state" /></SelectTrigger>
+            <SelectContent>
+              {US_STATES.map((s) => (
+                <SelectItem key={s} value={s}>{s}</SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+        <div className="space-y-2">
+          <Label>Event Date *</Label>
+          <Input
+            type="date"
+            value={form.eventDate}
+            onChange={(e) => update("eventDate", e.target.value)}
+          />
+        </div>
       </div>
-      <div className="space-y-2">
-        <Label>Jurisdiction State *</Label>
-        <Select value={form.jurisdictionState} onValueChange={(v) => update("jurisdictionState", v)}>
-          <SelectTrigger><SelectValue placeholder="Select state" /></SelectTrigger>
-          <SelectContent>
-            {US_STATES.map((s) => (
-              <SelectItem key={s} value={s}>{s}</SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-      </div>
-      <div className="space-y-2">
-        <Label>Event Date *</Label>
-        <Input
-          type="date"
-          value={form.eventDate}
-          onChange={(e) => update("eventDate", e.target.value)}
-        />
-      </div>
-    </div>
+    </>
   );
 }
 
@@ -429,6 +649,11 @@ function StepNarrative({
 }) {
   return (
     <>
+      {/* Step guidance callout */}
+      <div className="text-sm text-muted-foreground bg-muted/30 border rounded-md p-3 mb-4">
+        <p>Include key details: timeline of events, parties involved, amounts at stake, and any supporting evidence references. Thorough narratives help other sureties make informed underwriting decisions.</p>
+      </div>
+
       <div className="space-y-2">
         <Label>Narrative Summary (optional)</Label>
         <Textarea
@@ -460,6 +685,8 @@ function StepNarrative({
 }
 
 function StepReview({ form }: { form: FormData }) {
+  const validAssociates = form.associates.filter((a) => a.name.trim());
+
   return (
     <div className="space-y-4">
       <div>
@@ -471,8 +698,46 @@ function StepReview({ form }: { form: FormData }) {
           {form.licenseNumber && (
             <p><span className="text-muted-foreground">License:</span> {form.licenseNumber} ({form.licenseState})</p>
           )}
+          {form.ssnLastFour && (
+            <p><span className="text-muted-foreground">SSN Last 4:</span> ****{form.ssnLastFour}</p>
+          )}
+          {form.fein && (
+            <p><span className="text-muted-foreground">FEIN:</span> {form.fein}</p>
+          )}
+          {form.phoneNumber && (
+            <p><span className="text-muted-foreground">Phone:</span> {form.phoneNumber}</p>
+          )}
+          {form.dateOfBirth && (
+            <p><span className="text-muted-foreground">Date of Birth:</span> {form.dateOfBirth}</p>
+          )}
+          {form.spouseName && (
+            <p><span className="text-muted-foreground">Spouse:</span> {form.spouseName}</p>
+          )}
+          {form.aliases && (
+            <p><span className="text-muted-foreground">Aliases:</span> {form.aliases}</p>
+          )}
         </div>
       </div>
+
+      {/* Associates in review */}
+      {validAssociates.length > 0 && (
+        <>
+          <Separator />
+          <div>
+            <h3 className="font-semibold mb-2">Associates</h3>
+            <div className="text-sm space-y-1">
+              {validAssociates.map((a, i) => (
+                <p key={i}>
+                  <span className="text-muted-foreground">{formatEnum(a.relationship)}:</span>{" "}
+                  {a.name}
+                  {a.ssnLastFour && <span className="text-muted-foreground ml-1">(SSN: ****{a.ssnLastFour})</span>}
+                </p>
+              ))}
+            </div>
+          </div>
+        </>
+      )}
+
       <Separator />
       <div>
         <h3 className="font-semibold mb-2">Event</h3>

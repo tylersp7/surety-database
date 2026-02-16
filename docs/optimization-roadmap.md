@@ -564,3 +564,152 @@ CSP header was omitted from security headers (item 24) because Clerk uses inline
 SHA-256 hash is stored on evidence upload (integrity check) but never verified on download. Re-hashing the file before generating a signed URL would detect storage-level tampering.
 
 **Status:** [x] Download response now includes `sha256` and `filename` alongside `downloadUrl`. Clients can verify file integrity after download by comparing SHA-256 hash. Server-side re-hashing not feasible (signed URL pattern — file doesn't pass through our server).
+
+---
+
+## Anti-Evasion & Usability Fortification (Feb 2025)
+
+Items focused on catching contractor evasion techniques (name manipulation, re-incorporation, state hopping, shell companies, family fronts) by closing the gap between backend capabilities and frontend data collection/search exposure.
+
+---
+
+### 51. Add SSN, FEIN, Phone, DOB to Report Creation Wizard
+**Priority:** Critical | **Effort:** Medium | **Category:** Anti-Evasion / UX
+
+The backend API and Prisma schema support SSN (encrypted), FEIN, phone, and DOB — but the report creation wizard UI doesn't collect any of them. This is the **single biggest gap** in evasion detection. Without these identifiers, name-changers and re-incorporators slip through.
+
+**Fix:** Add fields to Step 1 (Principal) of the report creation wizard:
+- SSN Last 4 (individuals only) — with privacy explanation
+- FEIN (businesses) — with note about cross-entity matching
+- Phone Number — with note about matching across entities
+- Date of Birth (individuals) — for future matching
+
+**Status:** [x] Added to Step 1 of `reports/new/page.tsx`. FEIN shown for businesses, SSN required for individuals (numeric-only input, 4-digit validation in canAdvance). Phone and DOB fields added. All wired into API submission payload. Guidance callout explains why identifiers matter for evasion detection.
+
+---
+
+### 52. Add Spouse and Associate Fields to Report Creation Wizard
+**Priority:** Critical | **Effort:** Medium | **Category:** Anti-Evasion / UX
+
+Associates (`PrincipalAssociate` model) are collected by the API but not exposed in the UI. Spouse name and associate data are critical for catching evasion via family fronts — when a defaulted contractor opens a new entity under a spouse or partner's name.
+
+**Fix:** Add expandable "Known Associates" section to Step 1:
+- Spouse name field
+- Dynamic associate list (up to 5): name, relationship type (owner/partner/officer/etc.), optional SSN last 4
+- Contextual guidance explaining WHY this data matters for the surety community
+
+**Status:** [x] Added spouse name field (individuals only) with help text about family front evasion. Dynamic associate list with Add/Remove buttons (max 5), relationship dropdown (7 types), optional SSN last 4. Guidance callout explains importance. Associates shown in review step. All wired into API payload.
+
+---
+
+### 53. Add Advanced Search Fields (SSN, FEIN, Phone)
+**Priority:** Critical | **Effort:** Small | **Category:** Anti-Evasion / UX
+
+The search UI only exposes 3 of 7 available signals (name, state, license). SSN, FEIN, and phone matching are fully implemented in the backend but unreachable from the UI. A collapsible "Advanced Search" section would unlock deterministic and strong-tier matching for agents who have this data.
+
+**Fix:** Add collapsible "Advanced Filters" section to search form:
+- SSN Last 4 (with privacy note)
+- FEIN
+- Phone Number
+- Guidance text explaining when to use these for maximum confidence
+
+**Status:** [x] Added collapsible "Advanced Search" toggle with ChevronUp/Down icon. Three fields: SSN Last 4 (maxLength 4), Federal EIN, Phone Number. Each has contextual help text about matching capability. All wired into POST body. Fields only sent when non-empty.
+
+---
+
+### 54. Show Match Signal Badges in Search Results
+**Priority:** High | **Effort:** Small | **Category:** UX / Anti-Evasion
+
+The backend returns `matchSignals` on each search result (e.g., `["name_fuzzy", "phone", "associate"]`) but the UI only shows the confidence percentage and tier. Displaying which signals triggered the match helps agents understand WHY a result appeared and whether it warrants investigation — especially for fuzzy associate/network matches.
+
+**Fix:** Render small badges below each result showing matched signals: `SSN Match`, `License`, `Phone`, `Associate`, `Network`, `Alias`, `FEIN`, etc.
+
+**Status:** [x] Added `SIGNAL_LABELS` map (11 signal types) with display labels and Badge variants (default for deterministic, secondary for strong, outline for fuzzy). "Matched:" row rendered below report counts on each result card when signals are present.
+
+---
+
+### 55. Search Page Evasion Tips Panel
+**Priority:** High | **Effort:** Tiny | **Category:** UX / Education
+
+No guidance exists helping users understand common evasion patterns or how to structure searches to catch them. A collapsible "Search Tips" card above results would educate users on cross-state searching, identifier-based matching, and reviewing low-confidence results.
+
+**Fix:** Add a collapsible Card with tips:
+- Search without state filter to catch relocators
+- Try name variations (abbreviations, initials, maiden names)
+- Always include SSN/FEIN/license when available
+- Review "Medium" and "Low" confidence matches — name-changers often surface at 60-70%
+- Check associate connections on each result
+
+**Status:** [x] Collapsible "Search Tips: Catching Evasion" card with Lightbulb icon and 5 actionable tips. Dashed border styling to differentiate from the search form. Collapsed by default to not overwhelm new users.
+
+---
+
+### 56. Report Creation Guidance Prompts
+**Priority:** High | **Effort:** Tiny | **Category:** UX / Education
+
+The report creation wizard has field labels but no contextual guidance explaining WHY certain data matters for the surety community. Step-specific callout boxes would drive better data quality and make reporters understand they're contributing to industry-wide evasion detection.
+
+**Fix:** Add guidance callouts per step:
+- Step 1 (Principal): Explain alias importance, "Common evasion: re-incorporation under new name"
+- Step 1 (Associates): Explain family front pattern, "Include owners, officers, spouses, guarantors"
+- Step 2 (Event): Clarify event type definitions with examples
+- Step 4 (Narrative): Prompt for specific details that aid identification
+
+**Status:** [x] Four guidance callouts added: Step 1 (principal naming + alias importance), Step 1 identifiers section (why SSN/FEIN matter), Step 1 associates (family front evasion), Step 2 (event classification), Step 4 (narrative detail guidance). Styled as subtle muted background with border.
+
+---
+
+### 57. Enhanced "No Results" Guidance
+**Priority:** Medium | **Effort:** Tiny | **Category:** UX / Education
+
+When search returns 0 results, the current message is just "No principals found matching your search criteria." This is a missed opportunity to guide agents toward alternative search strategies that might catch evasion.
+
+**Fix:** Replace with actionable guidance:
+- "Try searching without a state filter — principals may have relocated"
+- "Try shorter name fragments (e.g., 'Smith' instead of 'Smith Construction LLC')"
+- "If you have SSN or FEIN, use Advanced Search — these catch name changes"
+- "No results doesn't mean no risk — the principal may not have been reported yet"
+
+**Status:** [x] Replaced generic empty state with "No principals found" heading + "This doesn't mean no risk. Try:" + 4 numbered suggestions (remove state filter, shorter fragments, use SSN/FEIN, alternate spellings). Footnote: "No results may simply mean this principal hasn't been reported yet."
+
+---
+
+### 58. Cross-Entity Address Matching
+**Priority:** Medium | **Effort:** Large | **Category:** Anti-Evasion (Future)
+
+Same business or registered agent address across entities with different names is a strong evasion indicator. Currently no address data is collected or matched.
+
+**Fix:** Add address fields to Principal model (business address, registered agent address). Normalize and match during search. Flag when multiple entities share an address.
+
+**Status:** [ ] (Future — requires schema migration + new data collection)
+
+---
+
+### 59. Registered Agent Clustering
+**Priority:** Medium | **Effort:** Large | **Category:** Anti-Evasion (Future)
+
+When the same registered agent appears on multiple entities that have bond claims, that's a pattern worth proactive alerting. Currently no registered agent data is tracked separately from associates.
+
+**Fix:** Extract registered agent as a first-class entity or dedicated associate type. Run periodic clustering to surface suspicious agent patterns. Admin alert when an agent appears on 3+ entities with claims.
+
+**Status:** [ ] (Future — requires analytics pipeline)
+
+---
+
+### 60. Temporal Clustering Alerts
+**Priority:** Low | **Effort:** Large | **Category:** Anti-Evasion (Future)
+
+When a new entity is created shortly after a similar entity in the same state was reported for default, that's suspicious. Currently no proactive alerting for temporal patterns.
+
+**Fix:** Background job comparing new principal creation timestamps against recent reports. Alert admin when a new entity appears within 90 days of a similar entity's default, especially if shared associates exist.
+
+**Status:** [ ] (Future — requires background analytics + admin notification system)
+
+---
+
+### 61. FEIN-to-Entity History Lookup
+**Priority:** Low | **Effort:** Large | **Category:** Anti-Evasion (Future)
+
+IRS EIN records can reveal prior entity names associated with the same tax ID. Integrating a commercial EIN lookup API would surface entity history that contractors try to hide by re-incorporating.
+
+**Status:** [ ] (Future — requires external API integration + vendor selection)
