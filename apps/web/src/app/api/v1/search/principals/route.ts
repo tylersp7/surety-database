@@ -364,6 +364,50 @@ export const POST = withAuth(
         if (c) c.signals.add("associate");
       }
 
+      // ─── Tier 4: Address Matching ───
+      // Match on city+state+zip combination for cross-entity detection
+      if (candidates.size > 0) {
+        // Check if any current candidates have address data we can use to find related entities
+        const candidateIds = Array.from(candidates.keys());
+        const addressPrincipals = await prisma.principal.findMany({
+          where: {
+            id: { in: candidateIds },
+            city: { not: null },
+            addressState: { not: null },
+          },
+          select: { city: true, addressState: true, zip: true },
+        });
+
+        if (addressPrincipals.length > 0) {
+          // Build unique address combos from matched principals
+          const addressCombos = [...new Set(
+            addressPrincipals
+              .filter((p) => p.city && p.addressState)
+              .map((p) => `${p.city?.toLowerCase()}|${p.addressState}|${p.zip ?? ""}`)
+          )];
+
+          if (addressCombos.length > 0) {
+            for (const combo of addressCombos.slice(0, 5)) {
+              const [city, addrState, zip] = combo.split("|");
+              const addressMatches = await prisma.principal.findMany({
+                where: {
+                  city: { equals: city, mode: "insensitive" },
+                  addressState: addrState,
+                  ...(zip ? { zip } : {}),
+                  id: { notIn: candidateIds },
+                },
+                select: { id: true, canonicalName: true, state: true },
+                take: 5,
+              });
+
+              for (const m of addressMatches) {
+                addCandidate(m.id, m.canonicalName, m.state, MATCH_THRESHOLD_FUZZY_MIN, "fuzzy", "address");
+              }
+            }
+          }
+        }
+      }
+
       // ─── Cross-Signal Boosting ───
       // Each additional matching signal beyond the first adds a confidence boost
       for (const candidate of candidates.values()) {

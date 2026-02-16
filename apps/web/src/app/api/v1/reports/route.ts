@@ -24,6 +24,7 @@ import { logAudit } from "@/lib/audit";
 import { serializeReport, bigIntSafeJson } from "@/lib/serialize";
 import { hashSsnLastFour, encryptSsnLastFour, isSsnEnabled } from "@/lib/ssn";
 import { createLogger } from "@/lib/logger";
+import { scoreNarrative, isNarrativeScoringEnabled } from "@/lib/narrative-scoring";
 
 // ─── Query schema for GET ────────────────────────────────
 
@@ -157,6 +158,11 @@ export const POST = withAuth(
             updates.ssnLastFourEnc = encryptSsnLastFour(data.principal.ssnLastFour);
             updates.ssnLastFourHash = hashSsnLastFour(data.principal.ssnLastFour);
           }
+          // Address fields
+          if (data.principal.address1 && !existing.address1) updates.address1 = data.principal.address1;
+          if (data.principal.city && !existing.city) updates.city = data.principal.city;
+          if (data.principal.addressState && !existing.addressState) updates.addressState = data.principal.addressState;
+          if (data.principal.zip && !existing.zip) updates.zip = data.principal.zip;
 
           if (Object.keys(updates).length > 0) {
             await prisma.principal.update({
@@ -193,6 +199,11 @@ export const POST = withAuth(
               phoneNumber: data.principal.phoneNumber
                 ? normalizePhoneNumber(data.principal.phoneNumber)
                 : undefined,
+              address1: data.principal.address1,
+              address2: data.principal.address2,
+              city: data.principal.city,
+              addressState: data.principal.addressState,
+              zip: data.principal.zip,
               identifiers: data.principal.identifiers
                 ? {
                     createMany: {
@@ -285,6 +296,23 @@ export const POST = withAuth(
             snapshotJson: bigIntSafeJson(report),
           },
         });
+
+        // Fire-and-forget: score narrative quality via LLM
+        if (data.narrativeSummary && isNarrativeScoringEnabled()) {
+          scoreNarrative(data.narrativeSummary, {
+            bondType: data.bondType,
+            eventType: data.eventType,
+            bondAmountCents: data.bondAmountCents,
+            claimPaidCents: data.claimPaidCents,
+          }).then((result) => {
+            if (result.score >= 0) {
+              prisma.report.update({
+                where: { id: report.id },
+                data: { narrativeScore: result.score },
+              }).catch(() => {}); // Best-effort update
+            }
+          }).catch(() => {}); // Never block
+        }
 
         logAudit(user, "create_report", req, {
           reportId: report.id,

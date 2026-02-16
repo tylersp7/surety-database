@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useParams } from "next/navigation";
+import Link from "next/link";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import {
@@ -33,6 +34,12 @@ interface PrincipalDetail {
     claimPaidCents: string | null;
     status: string;
     publishedAt: string | null;
+  }[];
+  linkedEntities: {
+    id: string;
+    canonicalName: string;
+    state: string | null;
+    createdAt: string;
   }[];
 }
 
@@ -119,6 +126,38 @@ export default function PrincipalDetailPage() {
               )}
             </CardContent>
           </Card>
+
+          {principal.linkedEntities && principal.linkedEntities.length > 0 && (
+            <Card>
+              <CardHeader>
+                <CardTitle className="text-sm">
+                  Related Entities (Same FEIN)
+                </CardTitle>
+              </CardHeader>
+              <CardContent>
+                <div className="space-y-2">
+                  {principal.linkedEntities.map((entity) => (
+                    <div
+                      key={entity.id}
+                      className="flex items-center justify-between"
+                    >
+                      <Link
+                        href={`/app/principals/${entity.id}`}
+                        className="text-sm font-medium text-primary hover:underline"
+                      >
+                        {entity.canonicalName}
+                      </Link>
+                      {entity.state && (
+                        <Badge variant="secondary" className="text-xs">
+                          {entity.state}
+                        </Badge>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </CardContent>
+            </Card>
+          )}
         </div>
 
         {/* Report Timeline */}

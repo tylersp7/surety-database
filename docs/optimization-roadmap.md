@@ -536,7 +536,7 @@ Prerequisites: Production usage generating feedback data. Analytics endpoint (`G
 
 Report `narrativeSummary` is free text with no quality validation. An LLM prompt could score completeness (0-100) based on: event timeline, parties involved, amounts, supporting evidence references. Block submission below threshold (e.g., 60).
 
-**Status:** [ ]
+**Status:** [x] Created `lib/narrative-scoring.ts` using Anthropic Messages API (Claude Haiku 4.5) via native fetch. Scores 0-100 across 4 criteria: factual specificity, completeness, clarity/actionability, professional tone. Fire-and-forget integration in `POST /reports` — after report creation, async call scores narrative and updates `narrativeScore` column. Three-tier error handling (API key missing, HTTP error, JSON parse failure) — never blocks report creation. 10-second timeout via AbortController. Added `narrativeScore Int?` column to Report model.
 
 ---
 
@@ -545,7 +545,7 @@ Report `narrativeSummary` is free text with no quality validation. An LLM prompt
 
 Use community detection (Louvain algorithm) on the associate graph to find clusters of principals sharing the same officers/registered agents. Surfaces evasion tactics where contractors create new LLCs under the same ownership after defaults.
 
-**Status:** [ ]
+**Status:** [x] Created `GET /api/v1/admin/clusters` (platform admin only). Raw SQL groups `principal_associates` by `name_normalized` to find associates on 2+ principals. Risk scoring: 10pts per shared principal, +20 for paid claims, +15 for temporal proximity, cap 100. Supports `type` filter ("all" or "registered_agent") and `minShared` param. Created admin UI page at `/app/admin/clusters` with filter controls, risk score badges (color-coded), and linked principal details. Added "Clusters" to admin nav.
 
 ---
 
@@ -681,7 +681,7 @@ Same business or registered agent address across entities with different names i
 
 **Fix:** Add address fields to Principal model (business address, registered agent address). Normalize and match during search. Flag when multiple entities share an address.
 
-**Status:** [ ] (Future — requires schema migration + new data collection)
+**Status:** [x] Added `address1`, `address2`, `city`, `addressState`, `zip` columns to Principal model (schema migration applied via `prisma db push`). Added address fields to `CreatePrincipalSchema` in shared package. Report creation route saves address fields on principal create/update. Report wizard UI collects address with contextual guidance about shell company detection. Search endpoint includes Tier 4 address matching — cross-references city+state+zip of matched principals to find related entities at same address. "Address" signal badge added to search results.
 
 ---
 
@@ -692,7 +692,7 @@ When the same registered agent appears on multiple entities that have bond claim
 
 **Fix:** Extract registered agent as a first-class entity or dedicated associate type. Run periodic clustering to surface suspicious agent patterns. Admin alert when an agent appears on 3+ entities with claims.
 
-**Status:** [ ] (Future — requires analytics pipeline)
+**Status:** [x] Implemented as part of #48 (shell company clustering). The `GET /api/v1/admin/clusters` endpoint supports `type=registered_agent` filter to specifically surface agents appearing on 2+ principals. Risk scoring accounts for paid claims and temporal proximity. Admin UI at `/app/admin/clusters` has a dropdown filter for "Registered Agent" type specifically.
 
 ---
 
@@ -703,7 +703,7 @@ When a new entity is created shortly after a similar entity in the same state wa
 
 **Fix:** Background job comparing new principal creation timestamps against recent reports. Alert admin when a new entity appears within 90 days of a similar entity's default, especially if shared associates exist.
 
-**Status:** [ ] (Future — requires background analytics + admin notification system)
+**Status:** [x] Created `GET /api/v1/cron/suspicious-entities` cron job. Scans principals created in last 7 days against older principals with published reports. Uses pg_trgm similarity > 0.4, shared FEIN, shared state, shared associates (2-hop). Scoring: name similarity (0-40), shared associates (+20 each), same FEIN (+30), same state (+10), temporal proximity (0-10). Threshold: score >= 30 triggers `suspicious_entity` notification via WebhookOutbox. Max 20 per run. Added to `vercel.json` on daily 6 AM UTC schedule.
 
 ---
 
@@ -712,4 +712,4 @@ When a new entity is created shortly after a similar entity in the same state wa
 
 IRS EIN records can reveal prior entity names associated with the same tax ID. Integrating a commercial EIN lookup API would surface entity history that contractors try to hide by re-incorporating.
 
-**Status:** [ ] (Future — requires external API integration + vendor selection)
+**Status:** [x] Internal FEIN history linking implemented. Principal detail API now queries for other principals sharing the same FEIN and returns them as `linkedEntities`. Principal detail page displays "Related Entities (Same FEIN)" section with clickable links to each entity. External IRS EIN API integration deferred (requires vendor selection).

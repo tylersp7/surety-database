@@ -12,6 +12,7 @@ const adminNav = [
   { href: "/app/admin/orgs", label: "Create Org" },
   { href: "/app/admin/verifications", label: "Verifications" },
   { href: "/app/admin/duplicates", label: "Duplicates" },
+  { href: "/app/admin/clusters", label: "Clusters" },
   { href: "/app/admin/analytics", label: "Analytics" },
 ];
 

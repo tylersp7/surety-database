@@ -199,6 +199,12 @@ model Principal {
   spouseName      String?       @map("spouse_name")
   spouseNameNormalized String?  @map("spouse_name_normalized")
   phoneNumber     String?       @map("phone_number")
+  // Address fields for cross-entity address matching
+  address1        String?
+  address2        String?
+  city            String?
+  addressState    String?       @map("address_state")
+  zip             String?
   createdAt       DateTime      @default(now()) @map("created_at") @db.Timestamptz
   updatedAt       DateTime      @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
 
@@ -272,6 +278,7 @@ model Report {
   claimPaidCents         BigInt?      @map("claim_paid_cents")
   outstandingBalanceCents BigInt?     @map("outstanding_balance_cents")
   narrativeSummary       String?      @map("narrative_summary")
+  narrativeScore         Int?         @map("narrative_score")  // LLM quality score 0-100
   bondNumber             String?      @map("bond_number")
   internalClaimId        String?      @map("internal_claim_id")
   status                 ReportStatus @default(draft)

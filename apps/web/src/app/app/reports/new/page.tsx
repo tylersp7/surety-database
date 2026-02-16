@@ -78,6 +78,12 @@ interface FormData {
   dateOfBirth: string;
   spouseName: string;
   associates: Associate[];
+  // Step 1: Address
+  address1: string;
+  address2: string;
+  addressCity: string;
+  addressState: string;
+  addressZip: string;
   // Step 2: Event
   bondType: string;
   eventType: string;
@@ -107,6 +113,11 @@ const initialForm: FormData = {
   dateOfBirth: "",
   spouseName: "",
   associates: [],
+  address1: "",
+  address2: "",
+  addressCity: "",
+  addressState: "",
+  addressZip: "",
   bondType: "",
   eventType: "",
   jurisdictionState: "",
@@ -189,6 +200,11 @@ export default function NewReportPage() {
           dateOfBirth: form.dateOfBirth || undefined,
           spouseName: form.spouseName || undefined,
           associates: validAssociates.length > 0 ? validAssociates : undefined,
+          address1: form.address1 || undefined,
+          address2: form.address2 || undefined,
+          city: form.addressCity || undefined,
+          addressState: form.addressState || undefined,
+          zip: form.addressZip || undefined,
         },
         bondType: form.bondType,
         eventType: form.eventType,
@@ -511,6 +527,59 @@ function StepPrincipal({
           </Button>
         )}
       </div>
+
+      {/* Address Section */}
+      <Separator />
+      <div className="text-sm text-muted-foreground bg-muted/30 border rounded-md p-3 mb-2">
+        <p>Principal&apos;s business address helps detect contractors who share office space across multiple entities — a common shell company pattern.</p>
+      </div>
+
+      <div className="grid grid-cols-2 gap-4">
+        <div className="col-span-2 space-y-2">
+          <Label>Street Address (optional)</Label>
+          <Input
+            placeholder="123 Main St"
+            value={form.address1}
+            onChange={(e) => update("address1", e.target.value)}
+          />
+        </div>
+        <div className="col-span-2 space-y-2">
+          <Label>Address Line 2 (optional)</Label>
+          <Input
+            placeholder="Suite 200"
+            value={form.address2}
+            onChange={(e) => update("address2", e.target.value)}
+          />
+        </div>
+        <div className="space-y-2">
+          <Label>City (optional)</Label>
+          <Input
+            placeholder="Springfield"
+            value={form.addressCity}
+            onChange={(e) => update("addressCity", e.target.value)}
+          />
+        </div>
+        <div className="space-y-2">
+          <Label>State (optional)</Label>
+          <Select value={form.addressState} onValueChange={(v) => update("addressState", v)}>
+            <SelectTrigger><SelectValue placeholder="Select state" /></SelectTrigger>
+            <SelectContent>
+              {US_STATES.map((s) => (
+                <SelectItem key={s} value={s}>{s}</SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+        <div className="space-y-2">
+          <Label>ZIP Code (optional)</Label>
+          <Input
+            placeholder="62704"
+            value={form.addressZip}
+            onChange={(e) => update("addressZip", e.target.value)}
+            maxLength={10}
+          />
+        </div>
+      </div>
     </>
   );
 }
@@ -715,6 +784,12 @@ function StepReview({ form }: { form: FormData }) {
           )}
           {form.aliases && (
             <p><span className="text-muted-foreground">Aliases:</span> {form.aliases}</p>
+          )}
+          {form.address1 && (
+            <p><span className="text-muted-foreground">Address:</span> {form.address1}{form.address2 ? `, ${form.address2}` : ""}</p>
+          )}
+          {(form.addressCity || form.addressState || form.addressZip) && (
+            <p><span className="text-muted-foreground">City/State/ZIP:</span> {[form.addressCity, form.addressState, form.addressZip].filter(Boolean).join(", ")}</p>
           )}
         </div>
       </div>

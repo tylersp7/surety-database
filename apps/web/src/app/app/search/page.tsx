@@ -39,6 +39,7 @@ const SIGNAL_LABELS: Record<string, { label: string; variant: "default" | "secon
   spouse: { label: "Spouse", variant: "outline" },
   associate: { label: "Associate", variant: "outline" },
   network_associate: { label: "Network", variant: "outline" },
+  address: { label: "Address", variant: "outline" },
 };
 
 function confidenceColor(score: number): "default" | "secondary" | "outline" | "destructive" {

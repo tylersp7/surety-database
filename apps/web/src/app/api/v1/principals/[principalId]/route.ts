@@ -65,10 +65,40 @@ export const GET = withAuth(
       }
     }
 
+    // FEIN History Linking — find other principals sharing the same FEIN
+    let linkedEntities: {
+      id: string;
+      canonicalName: string;
+      state: string | null;
+      createdAt: Date;
+    }[] = [];
+
+    if (principal.fein) {
+      linkedEntities = await prisma.principal.findMany({
+        where: {
+          fein: principal.fein,
+          id: { not: principalId },
+        },
+        select: {
+          id: true,
+          canonicalName: true,
+          state: true,
+          createdAt: true,
+        },
+        orderBy: { canonicalName: "asc" },
+      });
+    }
+
     return apiSuccess({
       ...safePrincipal,
       ssnLastFour,
       reports: principal.reports.map(serializeReport),
+      linkedEntities: linkedEntities.map((e) => ({
+        id: e.id,
+        canonicalName: e.canonicalName,
+        state: e.state,
+        createdAt: e.createdAt.toISOString(),
+      })),
     });
   })
 );

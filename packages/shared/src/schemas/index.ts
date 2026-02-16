@@ -84,6 +84,12 @@ export const CreatePrincipalSchema = z.object({
   spouseName: z.string().min(1).max(500).optional(),
   phoneNumber: z.string().min(7).max(20).optional(),
   associates: z.array(PrincipalAssociateSchema).max(20).optional(),
+  // Address fields for cross-entity matching
+  address1: z.string().max(500).optional(),
+  address2: z.string().max(500).optional(),
+  city: z.string().max(100).optional(),
+  addressState: z.string().length(2).optional(),
+  zip: z.string().max(10).optional(),
 });
 
 export const ResolvePrincipalSchema = z.object({
