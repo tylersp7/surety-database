@@ -3,6 +3,7 @@ import type { RequestUser } from "@surety/shared";
 import type { UserRole } from "@surety/shared";
 import { resolveUser } from "./auth";
 import { prisma } from "./db";
+import { createLogger } from "./logger";
 
 // ─── Types ──────────────────────────────────────────────
 
@@ -39,17 +40,39 @@ export function apiSuccess<T>(data: T, status = 200) {
 
 // ─── Guard Wrappers ─────────────────────────────────────
 
+const SLOW_REQUEST_THRESHOLD_MS = 1000;
+
 /**
  * Require authentication. Resolves Clerk JWT → local user.
  * Returns 401 if not authenticated.
+ * Also tracks request duration and logs slow requests (>1s).
  */
 export function withAuth(handler: AuthenticatedHandler) {
   return async (req: NextRequest, ctx: ApiContext): Promise<NextResponse> => {
+    const start = Date.now();
     const user = await resolveUser();
     if (!user) {
       return apiError("UNAUTHORIZED", "Authentication required", 401);
     }
-    return handler(req, { ...ctx, user });
+    const res = await handler(req, { ...ctx, user });
+    const durationMs = Date.now() - start;
+
+    // Add timing header to all responses
+    res.headers.set("X-Response-Time", `${durationMs}ms`);
+
+    // Log slow requests as warnings
+    if (durationMs > SLOW_REQUEST_THRESHOLD_MS) {
+      const route = req.nextUrl.pathname;
+      const log = createLogger(route, req);
+      log.warn("Slow request", {
+        method: req.method,
+        route,
+        status: res.status,
+        durationMs,
+      });
+    }
+
+    return res;
   };
 }
 

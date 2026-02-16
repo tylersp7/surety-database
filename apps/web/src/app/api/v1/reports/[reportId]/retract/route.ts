@@ -2,6 +2,7 @@ import { NextRequest } from "next/server";
 import { prisma, refreshReportSummaries } from "@/lib/db";
 import { withAuth, withVerifiedOrg, withRoles, apiSuccess, apiError } from "@/lib/api";
 import { logAudit } from "@/lib/audit";
+import { invalidateSearchCache } from "@/lib/search-cache";
 
 /**
  * POST /api/v1/reports/:reportId/retract — Retract a published report.
@@ -38,6 +39,7 @@ export const POST = withAuth(
       });
 
       refreshReportSummaries();
+      invalidateSearchCache(user.orgId);
       logAudit(user, "retract_report", req, { reportId });
 
       return apiSuccess({

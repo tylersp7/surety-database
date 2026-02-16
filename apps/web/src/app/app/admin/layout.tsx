@@ -14,6 +14,9 @@ const adminNav = [
   { href: "/app/admin/duplicates", label: "Duplicates" },
   { href: "/app/admin/clusters", label: "Clusters" },
   { href: "/app/admin/analytics", label: "Analytics" },
+  { href: "/app/admin/webhooks", label: "Webhooks" },
+  { href: "/app/admin/cron", label: "Cron Jobs" },
+  { href: "/app/admin/alerts", label: "Alerts" },
 ];
 
 export default function AdminLayout({

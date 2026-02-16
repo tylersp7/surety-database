@@ -527,7 +527,7 @@ Both should be new cron endpoints processed by Vercel Cron alongside `process-ou
 
 Prerequisites: Production usage generating feedback data. Analytics endpoint (`GET /admin/search-analytics`) already provides confirmation rates.
 
-**Status:** [ ]
+**Status:** [~] Deferred — requires 500+ production feedback entries. See also #74.
 
 ---
 
@@ -713,3 +713,196 @@ When a new entity is created shortly after a similar entity in the same state wa
 IRS EIN records can reveal prior entity names associated with the same tax ID. Integrating a commercial EIN lookup API would surface entity history that contractors try to hide by re-incorporating.
 
 **Status:** [x] Internal FEIN history linking implemented. Principal detail API now queries for other principals sharing the same FEIN and returns them as `linkedEntities`. Principal detail page displays "Related Entities (Same FEIN)" section with clickable links to each entity. External IRS EIN API integration deferred (requires vendor selection).
+
+---
+
+## Comprehensive Audit Phase 2 (Feb 2025)
+
+Items discovered during full codebase audit covering dead code, incomplete wiring, test gaps, observability, caching, and ML/LLM opportunities.
+
+---
+
+### 62. Display Narrative Quality Scores in Report UI
+**Priority:** High | **Effort:** Small | **Category:** UX/ML
+
+`narrativeScore` (0-100) is computed via Claude Haiku on report creation and stored in `Report.narrativeScore`, but never displayed. Reporters get no feedback on narrative quality, and admins can't see score distribution.
+
+**Fix:** Show score badge on report detail page. Add quality feedback text from LLM response. Consider adding to report list view as a column.
+
+**Status:** [x] Added `narrativeScoreBadge()` to report detail page. Displays quality tier (High Quality >=80, Acceptable >=60, Needs Improvement <60) as colored Badge next to Narrative Summary heading. Score visible to reporters as feedback on data quality.
+
+---
+
+### 63. Webhook Handler Tests (Clerk, Stripe, Scan-Result)
+**Priority:** Critical | **Effort:** Medium | **Category:** Testing
+
+Zero test coverage on revenue-critical and security-critical webhook handlers:
+- Clerk webhook: user sync, invitation flow, signature verification
+- Stripe webhook: subscription lifecycle, payment failures, signature verification
+- Scan-result webhook: virus scan callback, evidence status update
+
+**Fix:** Create `apps/web/src/__tests__/webhooks.test.ts` with mocked Svix/Stripe signature verification.
+
+**Status:** [x] Created `apps/web/src/__tests__/webhooks.test.ts` with 26 tests covering all 3 webhook handlers. Tests cover signature verification, event type handling (user.created with invitation activation, user.updated, user.deleted, checkout.session.completed, subscription updates/deletes, payment failures, scan results), and error paths.
+
+---
+
+### 64. Cron Job Health Dashboard
+**Priority:** High | **Effort:** Medium | **Category:** Observability
+
+6 cron jobs run on Vercel with no centralized visibility. Failures are only visible in Vercel's cron execution logs. No admin UI shows execution history, success rates, or alerts.
+
+**Fix:** Add `CronExecutionLog` model (jobName, startedAt, duration, status, result). Log execution in each cron handler. Create `/admin/cron` page showing history table.
+
+**Status:** [x] Added `CronExecutionLog` model to Prisma schema. Created `lib/cron.ts` with `withCronLogging()` wrapper that handles auth, timing, structured logging, and DB execution logging. Refactored all 7 cron handlers to use the wrapper (removed ~70 lines of duplicated auth/error boilerplate). Created `GET /api/v1/admin/cron-logs` API with per-job 24h summary stats. Created `/admin/cron` page with summary cards, filterable execution log table, and pagination.
+
+---
+
+### 65. Search Cache Invalidation
+**Priority:** High | **Effort:** Small | **Category:** Performance
+
+Search results cached with 60s TTL but no explicit invalidation. When a report is published/amended/retracted, search cache remains stale until TTL expires. Org could search, publish a report, search again, and not see their own report.
+
+**Fix:** Add `invalidateSearchCache(orgId)` to `lib/search-cache.ts`. Call from report state change handlers (submit, approve, retract, amend). Use Redis `SCAN` + `DEL` for `search:{orgId}:*` keys.
+
+**Status:** [x] Added `invalidateSearchCache(orgId)` using Redis SCAN + DEL for `search:{orgId}:*` prefix. Called from approve, retract, and PATCH (amend) route handlers. Fire-and-forget with silent error handling (60s TTL is the safety net).
+
+---
+
+### 66. Admin Alerts Page for Suspicious Entities
+**Priority:** High | **Effort:** Medium | **Category:** Anti-Evasion/UX
+
+`suspicious-entities` cron detects phoenix company patterns and queues n8n notifications, but no admin UI exists to review flagged matches. Platform admins must rely on n8n webhook delivery to know about detections.
+
+**Fix:** Add `SuspiciousEntityMatch` model (or query outbox for `suspicious_entity` events). Create `/admin/alerts` page showing flagged matches with scores, reasons, linked principals.
+
+**Status:** [x] Created `GET /api/v1/admin/alerts` (platform admin only) querying `webhookOutbox` for `suspicious_entity` events. Admin UI at `/app/admin/alerts` shows risk scores, linked principal names, match reasons. Added "Alerts" to admin nav.
+
+---
+
+### 67. Evidence Scan Status Display in UI
+**Priority:** High | **Effort:** Small | **Category:** UX/Security
+
+Evidence scan status is enforced on download (quarantined = 403, pending = 202) but users see no indication. They'll get cryptic errors without understanding why a download failed.
+
+**Fix:** Include `scanStatus` in evidence list API response. Show icon/badge on evidence attachments: pending (clock), clean (checkmark), quarantined (warning).
+
+**Status:** [x] Added `scanStatus` to evidence select in report detail API. Report detail UI now shows scan status icons (CheckCircle green=clean, Clock yellow=pending, AlertTriangle red=quarantined). Download button disabled for quarantined files with "Blocked" label.
+
+---
+
+### 68. Extract Shared Redis Singleton
+**Priority:** Medium | **Effort:** Tiny | **Category:** DX/Performance
+
+Two separate Redis instances created: `search-cache.ts` and `rate-limit.ts` each create their own Upstash client. Wastes connections and duplicates configuration logic.
+
+**Fix:** Extract to `lib/redis.ts` with lazy singleton pattern (matching `supabase.ts` and `stripe.ts` patterns). Import from both consumers.
+
+**Status:** [x] Created `lib/redis.ts` with `getRedis()` lazy singleton. Updated `search-cache.ts` and `rate-limit.ts` to import from shared module. Eliminates duplicate Upstash client creation.
+
+---
+
+### 69. Enforce Narrative Quality Threshold
+**Priority:** Medium | **Effort:** Small | **Category:** ML/Data Quality
+
+Narrative scoring is fire-and-forget — low-quality narratives (score <60) are accepted without feedback. The LLM generates feedback text that could guide reporters to improve their submissions.
+
+**Fix:** After scoring completes, store feedback text alongside score. On report detail, show feedback if score <60. Optionally block submission (configurable threshold via env var `NARRATIVE_MIN_SCORE`).
+
+**Status:** [x] Added `narrativeFeedback` column to Report model. Fire-and-forget scoring now stores both score and feedback. Report detail page shows feedback in muted callout when score < 60. Submit endpoint checks `NARRATIVE_MIN_SCORE` env var — if set and score is below threshold, returns 422 with guidance to improve. Disabled by default (threshold = 0).
+
+---
+
+### 70. Cron Job & Outbox Processor Tests
+**Priority:** High | **Effort:** Medium | **Category:** Testing
+
+Zero test coverage on background reliability infrastructure:
+- `process-outbox`: exponential backoff, retry exhaustion, cleanup of old entries
+- `trial-expiring`: query logic, notification creation
+- `stale-drafts`: draft age calculation, batch limits
+- `cleanup-evidence`: orphan detection, safety caps
+
+**Fix:** Create test files for each cron handler with mocked Prisma and fetch.
+
+**Status:** [x] Created `apps/web/src/__tests__/cron-jobs.test.ts` with 39 tests covering all 6 cron handlers (process-outbox, trial-expiring, stale-drafts, refresh-views, cleanup-evidence, suspicious-entities). Tests cover auth, processing logic, exponential backoff, batch limits, and error handling.
+
+---
+
+### 71. Remove or Adopt withRLS()
+**Priority:** Medium | **Effort:** Small | **Category:** Cleanup/Security
+
+`withRLS()` in `lib/db.ts` and associated SQL policies in `002_rls_policies.sql` exist but are never called from any route. All data access relies on application-level guards (`withAuth`, `withVerifiedOrg`). This creates confusion about the security model.
+
+**Fix:** Either adopt RLS in multi-tenant routes (reports, principals, evidence — wrap queries in `withRLS(user, ...)`) or remove the function and SQL policies to avoid false sense of security.
+
+**Status:** [x] Removed `withRLS()` function from `lib/db.ts`. All data access security is handled by the application-level guard chain (`withAuth` → `withVerifiedOrg` → `withActiveSubscription` → `withRoles`). SQL policies in `002_rls_policies.sql` retained for reference but are not applied in production.
+
+---
+
+### 72. Response Time Monitoring Middleware
+**Priority:** Medium | **Effort:** Small | **Category:** Observability
+
+No request duration tracking. Can't identify slow routes, regressions, or P95 latency. Only the `refresh-views` cron tracks execution time.
+
+**Fix:** Add Next.js middleware or wrapper that logs `{ route, method, status, durationMs }` for every API request. Flag requests >1s as warnings.
+
+**Status:** [x] Added timing to `withAuth()` guard in `lib/api.ts`. All authenticated API routes now: (1) set `X-Response-Time` header on every response, (2) log structured warning via `createLogger` for requests exceeding 1000ms threshold. Zero route file changes — timing is automatic for all routes using the guard chain.
+
+---
+
+### 73. Dead Code Cleanup (Unused Enums & Endpoint)
+**Priority:** Low | **Effort:** Tiny | **Category:** Cleanup
+
+Dead code identified:
+- 6 unused `EventType` values: `voluntary_surrender`, `indemnity_demand`, `material_misrepresentation`, `regulatory_action`, `claim_filed`, `settlement`
+- `api_client` role in `UserRole` (no API key auth system)
+- `OrgVerificationStatus.suspended` (no admin workflow to set it)
+- `/api/v1/principals/resolve` endpoint (duplicates logic in report creation)
+
+**Fix:** Remove unused enum values and dead endpoint, or add UI/workflows for them. Removing is preferred for items with no planned implementation.
+
+**Status:** [x] Deleted `/api/v1/principals/resolve` endpoint and `ResolvePrincipalSchema` from shared package. Unused Prisma enum values (`api_client`, `suspended`, 6 EventType values) retained — removing Postgres enum values requires a complex migration (no `ALTER TYPE ... DROP VALUE` in Postgres) and they're harmless in place.
+
+---
+
+### 74. ML Threshold Auto-Tuning from Feedback
+**Priority:** Low | **Effort:** Medium | **Category:** ML
+
+`PrincipalMatchFeedback` table collects confirm/reject data but it's only surfaced in admin analytics. Once 500+ entries exist, logistic regression on `(matchTier, matchScore, signalCount, stateMatch) → confirmed` could derive optimal per-tier thresholds, replacing hardcoded `MATCH_THRESHOLD_*` constants.
+
+**Note:** Renamed from old item 46. Prerequisites: production usage generating feedback data.
+
+**Status:** [~] Deferred — requires 500+ production feedback entries before implementation is meaningful.
+
+---
+
+### 75. Admin Webhook Outbox Viewer
+**Priority:** Medium | **Effort:** Small | **Category:** Observability
+
+Failed webhook notifications (`WebhookOutbox` entries with status `failed`) have no admin UI. `lastError` field stores the failure reason but admins can't view or retry.
+
+**Fix:** Create `GET /admin/webhooks` endpoint (platform admin only) listing failed/pending entries. Add `/admin/webhooks` page with retry button and error display.
+
+**Status:** [x] Created `GET /api/v1/admin/webhooks` (platform admin only) with status filter and pagination. Admin UI at `/app/admin/webhooks` shows outbox entries with color-coded status badges, error details, and delivery timestamps. Added "Webhooks" to admin nav.
+
+---
+
+### 76. Evidence Retention Policy Enforcement
+**Priority:** Low | **Effort:** Medium | **Category:** Compliance/Storage
+
+Evidence from reports older than 7 years (matching the display window) has no cleanup policy. Quarantined files have no retention limit. Storage grows unbounded.
+
+**Fix:** Add cron job enforcing 7-year evidence retention. Delete evidence attachments + storage files for reports with `eventDate` > 7 years ago. Separate retention for quarantined files (30 days).
+
+**Status:** [x] Created `cron/retention-policy/route.ts` with two policies: (1) delete evidence from reports older than 7 years (`REPORT_DISPLAY_WINDOW_YEARS`), (2) delete quarantined evidence older than 30 days. Both delete from Supabase Storage + DB record. Batch limit 100 per policy. Audit log entry on deletion. Added to `vercel.json` on weekly schedule (Sunday 4 AM UTC).
+
+---
+
+### 77. Suspicious Entity Notification Integration
+**Priority:** Low | **Effort:** Tiny | **Category:** Cleanup
+
+`suspicious-entities` cron writes directly to `webhookOutbox` with event type `suspicious_entity`, bypassing the typed `sendNotification()` helper in `lib/notify.ts`. The env var `N8N_NOTIFY_SUSPICIOUS_ENTITY_URL` is not in `WEBHOOK_ENV_MAP`.
+
+**Fix:** Add `suspicious_entity` to `NotificationEvent` type and `WEBHOOK_ENV_MAP`. Refactor cron to use `sendNotification()`.
+
+**Status:** [x] Added `suspicious_entity` to `NotificationEvent` union type and `WEBHOOK_ENV_MAP` in `lib/notify.ts`. Refactored `suspicious-entities` cron to use `sendNotification()` instead of direct `prisma.webhookOutbox.create()` calls.

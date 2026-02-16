@@ -25,8 +25,34 @@ import {
   AlertDialogTitle,
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
+import { Shield, Clock, AlertTriangle, CheckCircle } from "lucide-react";
 import { apiFetch } from "@/lib/api-client";
 import { formatCents } from "@surety/shared";
+
+function narrativeScoreBadge(score: number | null) {
+  if (score == null || score < 0) return null;
+  const variant: "default" | "secondary" | "destructive" =
+    score >= 80 ? "default" : score >= 60 ? "secondary" : "destructive";
+  const label = score >= 80 ? "High Quality" : score >= 60 ? "Acceptable" : "Needs Improvement";
+  return (
+    <Badge variant={variant} className="text-xs">
+      {label} ({score}/100)
+    </Badge>
+  );
+}
+
+function scanStatusIcon(status: string | null) {
+  switch (status) {
+    case "clean":
+      return <CheckCircle className="h-3.5 w-3.5 text-green-600" />;
+    case "quarantined":
+      return <AlertTriangle className="h-3.5 w-3.5 text-red-600" />;
+    case "pending":
+      return <Clock className="h-3.5 w-3.5 text-yellow-600" />;
+    default:
+      return null;
+  }
+}
 
 interface ReportDetail {
   id: string;
@@ -41,6 +67,8 @@ interface ReportDetail {
   claimPaidCents: string | null;
   outstandingBalanceCents: string | null;
   narrativeSummary: string | null;
+  narrativeScore: number | null;
+  narrativeFeedback: string | null;
   bondNumber: string | null;
   internalClaimId: string | null;
   status: string;
@@ -56,6 +84,7 @@ interface EvidenceFile {
   id: string;
   filename: string;
   mimeType: string | null;
+  scanStatus: string | null;
   uploadedAt: string;
 }
 
@@ -359,12 +388,23 @@ export default function ReportDetailPage() {
           {report.narrativeSummary && (
             <Card>
               <CardHeader>
-                <CardTitle className="text-sm">Narrative Summary</CardTitle>
+                <div className="flex items-center justify-between">
+                  <CardTitle className="text-sm">Narrative Summary</CardTitle>
+                  {narrativeScoreBadge(report.narrativeScore)}
+                </div>
               </CardHeader>
               <CardContent>
                 <p className="text-sm whitespace-pre-wrap">
                   {report.narrativeSummary}
                 </p>
+                {report.narrativeFeedback &&
+                  report.narrativeScore !== null &&
+                  report.narrativeScore < 60 && (
+                    <div className="mt-3 rounded-md bg-muted p-3 text-xs text-muted-foreground">
+                      <span className="font-medium">Suggestion: </span>
+                      {report.narrativeFeedback}
+                    </div>
+                  )}
               </CardContent>
             </Card>
           )}
@@ -391,15 +431,19 @@ export default function ReportDetailPage() {
                       key={file.id}
                       className="flex items-center justify-between text-sm"
                     >
-                      <span className="truncate max-w-[150px]">
-                        {file.filename}
-                      </span>
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        {scanStatusIcon(file.scanStatus)}
+                        <span className="truncate max-w-[130px]">
+                          {file.filename}
+                        </span>
+                      </div>
                       <Button
                         size="sm"
                         variant="outline"
+                        disabled={file.scanStatus === "quarantined"}
                         onClick={() => handleDownloadEvidence(file.id)}
                       >
-                        Download
+                        {file.scanStatus === "quarantined" ? "Blocked" : "Download"}
                       </Button>
                     </div>
                   ))}

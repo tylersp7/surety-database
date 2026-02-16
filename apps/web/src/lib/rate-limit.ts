@@ -1,5 +1,5 @@
 import { Ratelimit } from "@upstash/ratelimit";
-import { Redis } from "@upstash/redis";
+import { getRedis } from "./redis";
 
 type WindowSpec = `${number} ${"s" | "m" | "h" | "d"}`;
 type LimitsMap = Record<string, { requests: number; window: WindowSpec }>;
@@ -17,18 +17,6 @@ const DOWNLOAD_LIMITS: LimitsMap = {
   professional: { requests: 200, window: "1 h" },
   enterprise: { requests: 1000, window: "1 h" },
 };
-
-let redis: Redis | null = null;
-
-function getRedis(): Redis | null {
-  if (!redis) {
-    const url = process.env.UPSTASH_REDIS_REST_URL;
-    const token = process.env.UPSTASH_REDIS_REST_TOKEN;
-    if (!url || !token) return null;
-    redis = new Redis({ url, token });
-  }
-  return redis;
-}
 
 const limiters = new Map<string, Ratelimit>();
 

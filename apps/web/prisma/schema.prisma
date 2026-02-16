@@ -279,6 +279,7 @@ model Report {
   outstandingBalanceCents BigInt?     @map("outstanding_balance_cents")
   narrativeSummary       String?      @map("narrative_summary")
   narrativeScore         Int?         @map("narrative_score")  // LLM quality score 0-100
+  narrativeFeedback      String?      @map("narrative_feedback") // LLM improvement suggestion
   bondNumber             String?      @map("bond_number")
   internalClaimId        String?      @map("internal_claim_id")
   status                 ReportStatus @default(draft)
@@ -414,4 +415,17 @@ model PrincipalMatchFeedback {
   @@index([principalId])
   @@index([confirmed])
   @@map("principal_match_feedback")
+}
+
+model CronExecutionLog {
+  id           String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  jobName      String   @map("job_name")
+  startedAt    DateTime @map("started_at") @db.Timestamptz
+  durationMs   Int      @map("duration_ms")
+  status       String   // success, error
+  result       Json?
+  errorMessage String?  @map("error_message")
+
+  @@index([jobName, startedAt(sort: Desc)], map: "cron_logs_job_time_idx")
+  @@map("cron_execution_logs")
 }

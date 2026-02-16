@@ -12,6 +12,7 @@ import { UpdateReportSchema, REPORT_DISPLAY_WINDOW_YEARS } from "@surety/shared"
 import { logAudit } from "@/lib/audit";
 import { serializeReport, bigIntSafeJson } from "@/lib/serialize";
 import { createLogger } from "@/lib/logger";
+import { invalidateSearchCache } from "@/lib/search-cache";
 
 /**
  * GET /api/v1/reports/:reportId — Report detail.
@@ -38,6 +39,7 @@ export const GET = withAuth(
             id: true,
             filename: true,
             mimeType: true,
+            scanStatus: true,
             uploadedAt: true,
           },
         },
@@ -150,6 +152,7 @@ export const PATCH = withAuth(
           // Refresh materialized view when published report is amended
           if (report.status === "published") {
             refreshReportSummaries();
+            invalidateSearchCache(user.orgId);
           }
 
           return apiSuccess(serializeReport(updated));

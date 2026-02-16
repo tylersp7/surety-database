@@ -30,6 +30,22 @@ export const POST = withAuth(
           );
         }
 
+        // Optional: enforce minimum narrative quality score
+        const minScore = process.env.NARRATIVE_MIN_SCORE
+          ? parseInt(process.env.NARRATIVE_MIN_SCORE, 10)
+          : 0;
+        if (
+          minScore > 0 &&
+          report.narrativeScore !== null &&
+          report.narrativeScore < minScore
+        ) {
+          return apiError(
+            "NARRATIVE_QUALITY",
+            `Narrative quality score (${report.narrativeScore}) is below the minimum threshold (${minScore}). Please improve the narrative summary before submitting.`,
+            422
+          );
+        }
+
         const updated = await prisma.report.update({
           where: { id: reportId },
           data: { status: "pending_approval" },

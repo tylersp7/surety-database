@@ -3,6 +3,7 @@ import { prisma, refreshReportSummaries } from "@/lib/db";
 import { withAuth, withVerifiedOrg, withRoles, apiSuccess, apiError } from "@/lib/api";
 import { logAudit } from "@/lib/audit";
 import { sendNotification } from "@/lib/notify";
+import { invalidateSearchCache } from "@/lib/search-cache";
 
 /**
  * POST /api/v1/reports/:reportId/approve — Approve a pending report.
@@ -41,6 +42,7 @@ export const POST = withAuth(
 
       logAudit(user, "approve_report", req, { reportId });
       refreshReportSummaries();
+      invalidateSearchCache(user.orgId);
 
       // Notify the original reporter that their report was approved
       sendNotification("report_approved", {

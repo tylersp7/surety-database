@@ -7,21 +7,9 @@
  * Gracefully no-ops if Redis is not configured.
  */
 
-import { Redis } from "@upstash/redis";
+import { getRedis } from "./redis";
 
 const CACHE_TTL_SECONDS = 60;
-
-let redis: Redis | null = null;
-
-function getRedis(): Redis | null {
-  if (!redis) {
-    const url = process.env.UPSTASH_REDIS_REST_URL;
-    const token = process.env.UPSTASH_REDIS_REST_TOKEN;
-    if (!url || !token) return null;
-    redis = new Redis({ url, token });
-  }
-  return redis;
-}
 
 /**
  * Generate a stable cache key from org ID and query parameters.
@@ -73,5 +61,30 @@ export async function setCachedSearch(
     await r.set(key, data, { ex: CACHE_TTL_SECONDS });
   } catch {
     // Silently ignore cache write failures
+  }
+}
+
+/**
+ * Invalidate all cached search results for an org.
+ * Called when report state changes (publish, amend, retract) to prevent stale results.
+ * Fire-and-forget — errors are silently ignored.
+ */
+export async function invalidateSearchCache(orgId: string): Promise<void> {
+  const r = getRedis();
+  if (!r) return;
+
+  try {
+    const prefix = `search:${orgId}:`;
+    let cursor = "0";
+    do {
+      const result = await r.scan(cursor as unknown as number, { match: `${prefix}*`, count: 100 });
+      cursor = String(result[0]);
+      const keys = result[1] as string[];
+      if (keys.length > 0) {
+        await r.del(...keys);
+      }
+    } while (cursor !== "0");
+  } catch {
+    // Silently ignore invalidation failures — TTL is only 60s anyway
   }
 }

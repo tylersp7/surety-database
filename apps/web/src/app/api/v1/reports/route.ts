@@ -308,7 +308,10 @@ export const POST = withAuth(
             if (result.score >= 0) {
               prisma.report.update({
                 where: { id: report.id },
-                data: { narrativeScore: result.score },
+                data: {
+                  narrativeScore: result.score,
+                  narrativeFeedback: result.feedback,
+                },
               }).catch(() => {}); // Best-effort update
             }
           }).catch(() => {}); // Never block

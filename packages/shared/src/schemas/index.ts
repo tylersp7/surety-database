@@ -92,13 +92,6 @@ export const CreatePrincipalSchema = z.object({
   zip: z.string().max(10).optional(),
 });
 
-export const ResolvePrincipalSchema = z.object({
-  canonicalName: z.string().min(1).max(500),
-  state: z.string().length(2).optional(),
-  licenseNumber: z.string().max(50).optional(),
-  principalType: z.nativeEnum(PrincipalType).default("business"),
-});
-
 // --- Report ---
 
 export const CreateReportSchema = z.object({
@@ -213,7 +206,6 @@ export type InviteUser = z.infer<typeof InviteUserSchema>;
 export type UpdateUser = z.infer<typeof UpdateUserSchema>;
 export type CreatePrincipal = z.infer<typeof CreatePrincipalSchema>;
 export type PrincipalAssociate = z.infer<typeof PrincipalAssociateSchema>;
-export type ResolvePrincipal = z.infer<typeof ResolvePrincipalSchema>;
 export type CreateReport = z.infer<typeof CreateReportSchema>;
 export type UpdateReport = z.infer<typeof UpdateReportSchema>;
 export type SearchPrincipals = z.infer<typeof SearchPrincipalsSchema>;
