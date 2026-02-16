@@ -3,8 +3,13 @@ import {
   CreateReportSchema,
   MatchFeedbackSchema,
   SearchPrincipalsSchema,
+  PrincipalAssociateSchema,
 } from "../schemas/index.js";
-import { normalizePrincipalName } from "../utils/normalize-name.js";
+import {
+  normalizePrincipalName,
+  normalizePhoneNumber,
+  normalizeFein,
+} from "../utils/normalize-name.js";
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -92,9 +97,17 @@ describe("CreateReportSchema", () => {
       "contract_performance",
       "contract_payment",
       "contract_bid",
+      "contract_subdivision",
       "commercial_license_permit",
       "commercial_maintenance_warranty",
       "commercial_supply",
+      "commercial_public_official",
+      "commercial_court_judicial",
+      "commercial_probate_fiduciary",
+      "commercial_erisa_fidelity",
+      "commercial_environmental",
+      "commercial_customs_tax",
+      "commercial_motor_vehicle_dealer",
     ];
     for (const bt of types) {
       const result = CreateReportSchema.safeParse(
@@ -119,6 +132,12 @@ describe("CreateReportSchema", () => {
       "formal_default_takeover",
       "cancellation_for_cause",
       "unreimbursed_loss",
+      "claim_filed",
+      "settlement",
+      "voluntary_surrender",
+      "indemnity_demand",
+      "material_misrepresentation",
+      "regulatory_action",
     ];
     for (const et of types) {
       const result = CreateReportSchema.safeParse(
@@ -224,6 +243,192 @@ describe("CreateReportSchema", () => {
       validReport({ narrativeSummary: "x".repeat(2000) })
     );
     expect(result.success).toBe(true);
+  });
+
+  // --- SSN last four (new) ---
+
+  it("accepts a report with valid SSN last four", () => {
+    const result = CreateReportSchema.safeParse(
+      validReport({
+        principal: {
+          principalType: "business",
+          canonicalName: "Acme Construction LLC",
+          ssnLastFour: "1234",
+        },
+      })
+    );
+    expect(result.success).toBe(true);
+  });
+
+  it("rejects SSN last four with fewer than 4 digits", () => {
+    const result = CreateReportSchema.safeParse(
+      validReport({
+        principal: {
+          principalType: "business",
+          canonicalName: "Acme Construction LLC",
+          ssnLastFour: "123",
+        },
+      })
+    );
+    expect(result.success).toBe(false);
+  });
+
+  it("rejects SSN last four with letters", () => {
+    const result = CreateReportSchema.safeParse(
+      validReport({
+        principal: {
+          principalType: "business",
+          canonicalName: "Acme Construction LLC",
+          ssnLastFour: "12ab",
+        },
+      })
+    );
+    expect(result.success).toBe(false);
+  });
+
+  it("requires SSN last four for individual principals", () => {
+    const result = CreateReportSchema.safeParse(
+      validReport({
+        principal: {
+          principalType: "individual",
+          canonicalName: "John Smith",
+        },
+      })
+    );
+    expect(result.success).toBe(false);
+  });
+
+  it("accepts individual principal with SSN last four", () => {
+    const result = CreateReportSchema.safeParse(
+      validReport({
+        principal: {
+          principalType: "individual",
+          canonicalName: "John Smith",
+          ssnLastFour: "5678",
+        },
+      })
+    );
+    expect(result.success).toBe(true);
+  });
+
+  // --- FEIN (new) ---
+
+  it("accepts a valid FEIN with hyphen", () => {
+    const result = CreateReportSchema.safeParse(
+      validReport({
+        principal: {
+          principalType: "business",
+          canonicalName: "Acme Construction LLC",
+          fein: "12-3456789",
+        },
+      })
+    );
+    expect(result.success).toBe(true);
+  });
+
+  it("accepts a valid FEIN without hyphen", () => {
+    const result = CreateReportSchema.safeParse(
+      validReport({
+        principal: {
+          principalType: "business",
+          canonicalName: "Acme Construction LLC",
+          fein: "123456789",
+        },
+      })
+    );
+    expect(result.success).toBe(true);
+  });
+
+  it("rejects an invalid FEIN", () => {
+    const result = CreateReportSchema.safeParse(
+      validReport({
+        principal: {
+          principalType: "business",
+          canonicalName: "Acme Construction LLC",
+          fein: "12-345",
+        },
+      })
+    );
+    expect(result.success).toBe(false);
+  });
+
+  // --- associates (new) ---
+
+  it("accepts a report with associates", () => {
+    const result = CreateReportSchema.safeParse(
+      validReport({
+        principal: {
+          principalType: "business",
+          canonicalName: "Acme Construction LLC",
+          associates: [
+            { name: "Jane Smith", relationship: "spouse" },
+            { name: "Bob Jones", relationship: "partner", ssnLastFour: "9999" },
+          ],
+        },
+      })
+    );
+    expect(result.success).toBe(true);
+  });
+
+  it("rejects an associate with invalid relationship", () => {
+    const result = CreateReportSchema.safeParse(
+      validReport({
+        principal: {
+          principalType: "business",
+          canonicalName: "Acme Construction LLC",
+          associates: [
+            { name: "Jane Smith", relationship: "cousin" },
+          ],
+        },
+      })
+    );
+    expect(result.success).toBe(false);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// PrincipalAssociateSchema
+// ---------------------------------------------------------------------------
+
+describe("PrincipalAssociateSchema", () => {
+  it("accepts a valid associate", () => {
+    const result = PrincipalAssociateSchema.safeParse({
+      name: "Jane Smith",
+      relationship: "spouse",
+    });
+    expect(result.success).toBe(true);
+  });
+
+  it("accepts all valid relationship types", () => {
+    const relationships = [
+      "owner", "spouse", "partner", "officer",
+      "registered_agent", "guarantor", "director",
+    ];
+    for (const rel of relationships) {
+      const result = PrincipalAssociateSchema.safeParse({
+        name: "Test Person",
+        relationship: rel,
+      });
+      expect(result.success, `relationship "${rel}" should be valid`).toBe(true);
+    }
+  });
+
+  it("accepts associate with optional SSN last four", () => {
+    const result = PrincipalAssociateSchema.safeParse({
+      name: "Jane Smith",
+      relationship: "owner",
+      ssnLastFour: "4321",
+    });
+    expect(result.success).toBe(true);
+  });
+
+  it("rejects associate SSN that is not 4 digits", () => {
+    const result = PrincipalAssociateSchema.safeParse({
+      name: "Jane Smith",
+      relationship: "owner",
+      ssnLastFour: "43210",
+    });
+    expect(result.success).toBe(false);
   });
 });
 
@@ -403,6 +608,52 @@ describe("SearchPrincipalsSchema", () => {
     });
     expect(result.success).toBe(false);
   });
+
+  // --- new search signals ---
+
+  it("accepts search with SSN last four", () => {
+    const result = SearchPrincipalsSchema.safeParse({
+      query: "john smith",
+      ssnLastFour: "1234",
+    });
+    expect(result.success).toBe(true);
+  });
+
+  it("rejects SSN last four with wrong format in search", () => {
+    const result = SearchPrincipalsSchema.safeParse({
+      query: "john smith",
+      ssnLastFour: "12345",
+    });
+    expect(result.success).toBe(false);
+  });
+
+  it("accepts search with FEIN", () => {
+    const result = SearchPrincipalsSchema.safeParse({
+      query: "acme",
+      fein: "12-3456789",
+    });
+    expect(result.success).toBe(true);
+  });
+
+  it("accepts search with phone number", () => {
+    const result = SearchPrincipalsSchema.safeParse({
+      query: "acme",
+      phoneNumber: "(555) 123-4567",
+    });
+    expect(result.success).toBe(true);
+  });
+
+  it("accepts search with all signals combined", () => {
+    const result = SearchPrincipalsSchema.safeParse({
+      query: "john smith",
+      state: "TX",
+      licenseNumber: "TX-12345",
+      ssnLastFour: "5678",
+      fein: "12-3456789",
+      phoneNumber: "5551234567",
+    });
+    expect(result.success).toBe(true);
+  });
 });
 
 // ---------------------------------------------------------------------------
@@ -481,5 +732,71 @@ describe("normalizePrincipalName", () => {
 
   it("handles an empty string", () => {
     expect(normalizePrincipalName("")).toBe("");
+  });
+
+  // --- generational suffixes (new) ---
+
+  it("strips JR suffix", () => {
+    expect(normalizePrincipalName("John Smith Jr")).toBe("JOHN SMITH");
+  });
+
+  it("strips SR suffix", () => {
+    expect(normalizePrincipalName("John Smith Sr")).toBe("JOHN SMITH");
+  });
+
+  it("strips III suffix", () => {
+    expect(normalizePrincipalName("John Smith III")).toBe("JOHN SMITH");
+  });
+
+  it("strips JUNIOR suffix", () => {
+    expect(normalizePrincipalName("John Smith Junior")).toBe("JOHN SMITH");
+  });
+
+  it("strips JR with period (punctuation removed first)", () => {
+    expect(normalizePrincipalName("John Smith Jr.")).toBe("JOHN SMITH");
+  });
+});
+
+// ---------------------------------------------------------------------------
+// normalizePhoneNumber
+// ---------------------------------------------------------------------------
+
+describe("normalizePhoneNumber", () => {
+  it("strips formatting from phone number", () => {
+    expect(normalizePhoneNumber("(555) 123-4567")).toBe("5551234567");
+  });
+
+  it("strips country code 1 from 11-digit number", () => {
+    expect(normalizePhoneNumber("1-555-123-4567")).toBe("5551234567");
+  });
+
+  it("keeps 10-digit number as-is", () => {
+    expect(normalizePhoneNumber("5551234567")).toBe("5551234567");
+  });
+
+  it("handles dots as separators", () => {
+    expect(normalizePhoneNumber("555.123.4567")).toBe("5551234567");
+  });
+
+  it("handles spaces as separators", () => {
+    expect(normalizePhoneNumber("555 123 4567")).toBe("5551234567");
+  });
+});
+
+// ---------------------------------------------------------------------------
+// normalizeFein
+// ---------------------------------------------------------------------------
+
+describe("normalizeFein", () => {
+  it("strips hyphens from FEIN", () => {
+    expect(normalizeFein("12-3456789")).toBe("123456789");
+  });
+
+  it("strips spaces from FEIN", () => {
+    expect(normalizeFein("12 3456789")).toBe("123456789");
+  });
+
+  it("passes through clean FEIN", () => {
+    expect(normalizeFein("123456789")).toBe("123456789");
   });
 });

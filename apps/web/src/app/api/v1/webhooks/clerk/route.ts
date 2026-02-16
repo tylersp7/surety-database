@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { Webhook } from "svix";
 import { prisma } from "@/lib/db";
+import { createLogger } from "@/lib/logger";
 
 const webhookSecret = process.env.CLERK_WEBHOOK_SECRET;
 
@@ -8,13 +9,18 @@ const webhookSecret = process.env.CLERK_WEBHOOK_SECRET;
  * Clerk webhook handler — syncs Clerk user events to local DB.
  *
  * Events handled:
- * - user.created → upsert users row (requires org association via metadata)
+ * - user.created → activate invited user or upsert new user
  * - user.updated → sync email/name
  * - user.deleted → soft delete (is_active = false)
+ *
+ * Invitation flow: when a user accepts a Clerk invitation, their
+ * publicMetadata contains { userId, orgId, role, orgVerified } set
+ * during the invitation. We match the pending user record by userId
+ * and activate it with the real Clerk authSubject.
  */
 export async function POST(req: NextRequest) {
   if (!webhookSecret) {
-    console.error("[clerk-webhook] CLERK_WEBHOOK_SECRET not configured");
+    createLogger("webhooks/clerk", req).error("CLERK_WEBHOOK_SECRET not configured");
     return NextResponse.json({ error: "Webhook not configured" }, { status: 500 });
   }
 
@@ -42,33 +48,66 @@ export async function POST(req: NextRequest) {
   }
 
   switch (event.type) {
-    case "user.created":
-    case "user.updated": {
+    case "user.created": {
       const { id, email_addresses, first_name, last_name, public_metadata } = event.data;
       const primaryEmail = email_addresses?.[0]?.email_address;
       const fullName = [first_name, last_name].filter(Boolean).join(" ") || null;
 
-      // org_id and role come from Clerk public metadata, set during org signup/invite
-      const orgId = (public_metadata as Record<string, string>)?.org_id;
-      const role = (public_metadata as Record<string, string>)?.role ?? "underwriter";
+      // Metadata uses camelCase keys (set during invitation or org signup)
+      const metadata = public_metadata as Record<string, string> | undefined;
+      const pendingUserId = metadata?.userId;
+      const orgId = metadata?.orgId;
 
       if (!orgId) {
-        // User doesn't have an org yet — skip until org signup flow sets metadata
-        console.log(`[clerk-webhook] ${event.type}: user ${id} has no org_id in metadata, skipping`);
+        // User signed up without an org — no local record to create
+        console.log(`[clerk-webhook] user.created: user ${id} has no orgId in metadata, skipping`);
         return NextResponse.json({ received: true });
       }
 
-      await prisma.user.upsert({
+      if (pendingUserId) {
+        // Invited user accepting invitation — activate their pending record
+        await prisma.user.update({
+          where: { id: pendingUserId },
+          data: {
+            authSubject: id,
+            email: primaryEmail ?? undefined,
+            fullName,
+            isActive: true,
+          },
+        });
+        console.log(`[clerk-webhook] user.created: activated invited user ${pendingUserId} (clerk: ${id})`);
+      } else {
+        // Fallback: upsert by authSubject (legacy flow or direct metadata set)
+        const role = (metadata?.role ?? "underwriter") as
+          "org_admin" | "reporter" | "underwriter" | "compliance" | "api_client";
+
+        await prisma.user.upsert({
+          where: { authSubject: id },
+          create: {
+            authSubject: id,
+            orgId,
+            email: primaryEmail ?? "",
+            fullName,
+            role,
+            isActive: true,
+          },
+          update: {
+            email: primaryEmail ?? undefined,
+            fullName,
+          },
+        });
+      }
+      break;
+    }
+
+    case "user.updated": {
+      const { id, email_addresses, first_name, last_name } = event.data;
+      const primaryEmail = email_addresses?.[0]?.email_address;
+      const fullName = [first_name, last_name].filter(Boolean).join(" ") || null;
+
+      await prisma.user.updateMany({
         where: { authSubject: id },
-        create: {
-          authSubject: id,
-          orgId,
-          email: primaryEmail ?? "",
-          fullName,
-          role: role as "org_admin" | "reporter" | "underwriter" | "compliance" | "api_client",
-          isActive: true,
-        },
-        update: {
+        data: {
           email: primaryEmail ?? undefined,
           fullName,
         },

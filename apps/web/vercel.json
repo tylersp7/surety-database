@@ -3,6 +3,22 @@
     {
       "path": "/api/v1/cron/process-outbox",
       "schedule": "* * * * *"
+    },
+    {
+      "path": "/api/v1/cron/trial-expiring",
+      "schedule": "0 9 * * *"
+    },
+    {
+      "path": "/api/v1/cron/stale-drafts",
+      "schedule": "0 9 * * *"
+    },
+    {
+      "path": "/api/v1/cron/refresh-views",
+      "schedule": "*/5 * * * *"
+    },
+    {
+      "path": "/api/v1/cron/cleanup-evidence",
+      "schedule": "0 3 * * *"
     }
   ]
 }

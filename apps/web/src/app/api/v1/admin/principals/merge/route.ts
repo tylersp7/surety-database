@@ -3,6 +3,7 @@ import { prisma } from "@/lib/db";
 import { withAuth, withPlatformAdmin, apiSuccess, apiError } from "@/lib/api";
 import { logAudit } from "@/lib/audit";
 import { z } from "zod";
+import { createLogger } from "@/lib/logger";
 
 const MergePrincipalsSchema = z.object({
   keepId: z.string().uuid(),
@@ -84,8 +85,7 @@ export const POST = withAuth(
         }),
       ]);
 
-      logAudit(user, "update_report", req, {
-        action: "principal_merge",
+      logAudit(user, "principal_merge", req, {
         keepId,
         mergeId,
         keepName: keep.canonicalName,
@@ -101,7 +101,7 @@ export const POST = withAuth(
       if (err instanceof Error && err.name === "ZodError") {
         return apiError("VALIDATION_ERROR", "Invalid request body", 400, err);
       }
-      console.error("[admin/principals/merge]", err);
+      createLogger("admin/principals/merge", req).error("Failed to merge principals", err instanceof Error ? err : undefined);
       return apiError("INTERNAL_ERROR", "Failed to merge principals", 500);
     }
   })

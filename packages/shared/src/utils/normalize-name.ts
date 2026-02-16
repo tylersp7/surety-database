@@ -1,4 +1,4 @@
-import { ENTITY_SUFFIXES } from "../constants/index.js";
+import { ENTITY_SUFFIXES, GENERATIONAL_SUFFIXES } from "../constants/index.js";
 
 /**
  * Normalize a business/individual name for matching.
@@ -8,7 +8,8 @@ import { ENTITY_SUFFIXES } from "../constants/index.js";
  * 2. Convert & to AND
  * 3. Strip punctuation
  * 4. Remove trailing entity suffixes (LLC, INC, CORP, etc.)
- * 5. Collapse whitespace
+ * 5. Remove trailing generational suffixes (JR, SR, III, etc.)
+ * 6. Collapse whitespace
  */
 export function normalizePrincipalName(name: string): string {
   let n = name.toUpperCase();
@@ -35,6 +36,19 @@ export function normalizePrincipalName(name: string): string {
     }
   }
 
+  // Remove trailing generational suffixes (JR, SR, III, etc.)
+  changed = true;
+  while (changed) {
+    changed = false;
+    for (const suffix of GENERATIONAL_SUFFIXES) {
+      const pattern = new RegExp(`\\s+${suffix}$`);
+      if (pattern.test(n)) {
+        n = n.replace(pattern, "").trim();
+        changed = true;
+      }
+    }
+  }
+
   return n;
 }
 
@@ -44,4 +58,25 @@ export function normalizePrincipalName(name: string): string {
  */
 export function normalizeLicenseNumber(license: string): string {
   return license.toUpperCase().replace(/\s+/g, "");
+}
+
+/**
+ * Normalize a phone number for matching.
+ * Strip everything except digits.
+ */
+export function normalizePhoneNumber(phone: string): string {
+  const digits = phone.replace(/\D/g, "");
+  // Strip leading "1" country code if 11 digits
+  if (digits.length === 11 && digits.startsWith("1")) {
+    return digits.slice(1);
+  }
+  return digits;
+}
+
+/**
+ * Normalize a FEIN (Federal EIN) for matching.
+ * Strip hyphens and spaces, should be 9 digits.
+ */
+export function normalizeFein(fein: string): string {
+  return fein.replace(/[\s-]/g, "");
 }

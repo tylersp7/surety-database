@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { getStripe } from "@/lib/stripe";
 import type Stripe from "stripe";
+import { createLogger } from "@/lib/logger";
 
 /**
  * POST /api/v1/webhooks/stripe
@@ -125,7 +126,7 @@ export async function POST(req: NextRequest) {
                 })),
               },
             })
-            .catch((err) => console.error("[stripe-webhook] Audit log failed:", err));
+            .catch((err) => createLogger("webhooks/stripe", req).error("Audit log failed", err instanceof Error ? err : undefined));
         }
       }
       break;

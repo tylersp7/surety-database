@@ -1,8 +1,10 @@
-import { NextRequest } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
 import { withAuth, withVerifiedOrg, apiSuccess, apiError } from "@/lib/api";
 import { prisma } from "@/lib/db";
 import { getSupabase } from "@/lib/supabase";
 import { logAudit } from "@/lib/audit";
+import { checkDownloadRateLimit, rateLimitHeaders } from "@/lib/rate-limit";
+import { createLogger } from "@/lib/logger";
 
 /**
  * GET /api/v1/reports/:reportId/evidence/:evidenceId/download-url
@@ -11,6 +13,19 @@ import { logAudit } from "@/lib/audit";
 export const GET = withAuth(
   withVerifiedOrg(async (req, { user, params }) => {
     const { reportId, evidenceId } = await params;
+
+    // Rate limit evidence downloads per org
+    const org = await prisma.organization.findUnique({
+      where: { id: user.orgId },
+      select: { subscriptionPlan: true },
+    });
+    const rateResult = await checkDownloadRateLimit(user.orgId, org?.subscriptionPlan ?? null);
+    if (!rateResult.success) {
+      return NextResponse.json(
+        { error: { code: "RATE_LIMITED", message: "Too many download requests. Try again later." } },
+        { status: 429, headers: rateLimitHeaders(rateResult) }
+      );
+    }
 
     // Check report access
     const report = await prisma.report.findUnique({
@@ -48,12 +63,15 @@ export const GET = withAuth(
       .createSignedUrl(evidence.storageKey, 300); // 5 min TTL
 
     if (error) {
-      console.error("[evidence/download-url]", error);
+      createLogger("evidence/download-url", req).error("Failed to create download URL", { error: error.message });
       return apiError("STORAGE_ERROR", "Failed to create download URL", 500);
     }
 
     logAudit(user, "download_evidence", req, { reportId, evidenceId });
 
-    return apiSuccess({ downloadUrl: data.signedUrl });
+    return NextResponse.json(
+      { data: { downloadUrl: data.signedUrl, sha256: evidence.sha256, filename: evidence.filename } },
+      { headers: rateLimitHeaders(rateResult) }
+    );
   })
 );

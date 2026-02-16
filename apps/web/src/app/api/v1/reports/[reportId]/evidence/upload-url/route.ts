@@ -3,6 +3,7 @@ import { withAuth, withVerifiedOrg, withActiveSubscription, withRoles, apiSucces
 import { RequestUploadUrlSchema, EVIDENCE_MAX_FILES_PER_REPORT } from "@surety/shared";
 import { prisma } from "@/lib/db";
 import { getSupabase } from "@/lib/supabase";
+import { createLogger } from "@/lib/logger";
 
 /**
  * POST /api/v1/reports/:reportId/evidence/upload-url
@@ -25,6 +26,14 @@ export const POST = withAuth(
           return apiError("NOT_FOUND", "Report not found", 404);
         }
 
+        if (report.status !== "draft" && report.status !== "pending_approval") {
+          return apiError(
+            "REPORT_LOCKED",
+            "Evidence cannot be added to published or retracted reports",
+            409
+          );
+        }
+
         if (report._count.evidence >= EVIDENCE_MAX_FILES_PER_REPORT) {
           return apiError(
             "LIMIT_EXCEEDED",
@@ -43,7 +52,7 @@ export const POST = withAuth(
             .createSignedUploadUrl(storageKey);
 
           if (error) {
-            console.error("[evidence/upload-url]", error);
+            createLogger("evidence/upload-url", req).error("Failed to create upload URL", { error: error.message });
             return apiError("STORAGE_ERROR", "Failed to create upload URL", 500);
           }
 
@@ -56,7 +65,7 @@ export const POST = withAuth(
           if (err instanceof Error && err.name === "ZodError") {
             return apiError("VALIDATION_ERROR", "Invalid request body", 400, err);
           }
-          console.error("[evidence/upload-url]", err);
+          createLogger("evidence/upload-url", req).error("Failed to generate upload URL", err instanceof Error ? err : undefined);
           return apiError("INTERNAL_ERROR", "Failed to generate upload URL", 500);
         }
       }

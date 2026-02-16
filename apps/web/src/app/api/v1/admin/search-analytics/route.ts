@@ -1,6 +1,7 @@
 import { NextRequest } from "next/server";
 import { prisma } from "@/lib/db";
 import { withAuth, withPlatformAdmin, apiSuccess, apiError } from "@/lib/api";
+import { createLogger } from "@/lib/logger";
 
 /**
  * GET /api/v1/admin/search-analytics — Aggregated match feedback analytics.
@@ -141,7 +142,7 @@ export const GET = withAuth(
         },
       });
     } catch (err) {
-      console.error("[admin/search-analytics]", err);
+      createLogger("admin/search-analytics").error("Failed to fetch search analytics", err instanceof Error ? err : undefined);
       return apiError("INTERNAL_ERROR", "Failed to fetch search analytics", 500);
     }
   })

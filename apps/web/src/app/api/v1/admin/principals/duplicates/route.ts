@@ -1,6 +1,7 @@
 import { prisma } from "@/lib/db";
 import { withAuth, withPlatformAdmin, apiSuccess, apiError, parseQuery } from "@/lib/api";
 import { z } from "zod";
+import { createLogger } from "@/lib/logger";
 
 const DuplicateQuerySchema = z.object({
   daysBack: z.coerce.number().int().min(1).max(365).default(30),
@@ -87,7 +88,7 @@ export const GET = withAuth(
     if (err instanceof Error && err.name === "ZodError") {
       return apiError("VALIDATION_ERROR", "Invalid query parameters", 400, err);
     }
-    console.error("[admin/principals/duplicates]", err);
+    createLogger("admin/principals/duplicates", req).error("Failed to find duplicate principals", err instanceof Error ? err : undefined);
     return apiError(
       "INTERNAL_ERROR",
       "Failed to find duplicate principals",

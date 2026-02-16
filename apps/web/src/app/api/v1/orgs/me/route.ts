@@ -2,6 +2,7 @@ import { NextRequest } from "next/server";
 import { prisma } from "@/lib/db";
 import { withAuth, withVerifiedOrg, apiSuccess, apiError, parseBody } from "@/lib/api";
 import { UpdateOrgSchema } from "@surety/shared";
+import { createLogger } from "@/lib/logger";
 
 /**
  * GET /api/v1/orgs/me — Current org profile.
@@ -39,7 +40,7 @@ export const PATCH = withAuth(async (req, { user }) => {
     if (err instanceof Error && err.name === "ZodError") {
       return apiError("VALIDATION_ERROR", "Invalid request body", 400, err);
     }
-    console.error("[orgs/me PATCH]", err);
+    createLogger("orgs/me", req).error("Failed to update organization", err instanceof Error ? err : undefined);
     return apiError("INTERNAL_ERROR", "Failed to update organization", 500);
   }
 });

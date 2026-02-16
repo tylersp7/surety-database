@@ -1,5 +1,6 @@
 import { withAuth, withPlatformAdmin, apiSuccess, apiError } from "@/lib/api";
 import { prisma } from "@/lib/db";
+import { createLogger } from "@/lib/logger";
 
 /**
  * GET /api/v1/admin/metrics — System-wide metrics for platform admins.
@@ -90,7 +91,7 @@ export const GET = withAuth(
         },
       });
     } catch (err) {
-      console.error("[admin/metrics]", err);
+      createLogger("admin/metrics").error("Failed to fetch metrics", err instanceof Error ? err : undefined);
       return apiError("INTERNAL_ERROR", "Failed to fetch metrics", 500);
     }
   })

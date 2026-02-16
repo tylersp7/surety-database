@@ -11,6 +11,7 @@ import {
 import { UpdateReportSchema, REPORT_DISPLAY_WINDOW_YEARS } from "@surety/shared";
 import { logAudit } from "@/lib/audit";
 import { serializeReport, bigIntSafeJson } from "@/lib/serialize";
+import { createLogger } from "@/lib/logger";
 
 /**
  * GET /api/v1/reports/:reportId — Report detail.
@@ -161,7 +162,8 @@ export const PATCH = withAuth(
               err
             );
           }
-          console.error("[reports PATCH]", err);
+          const log = createLogger("reports/[reportId]", req);
+          log.error("Failed to update report", err instanceof Error ? err : undefined);
           return apiError("INTERNAL_ERROR", "Failed to update report", 500);
         }
       }

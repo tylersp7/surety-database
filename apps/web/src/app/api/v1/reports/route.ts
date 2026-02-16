@@ -16,10 +16,14 @@ import {
   ReportStatus,
   normalizePrincipalName,
   normalizeLicenseNumber,
+  normalizePhoneNumber,
+  normalizeFein,
 } from "@surety/shared";
 import { z } from "zod";
 import { logAudit } from "@/lib/audit";
 import { serializeReport, bigIntSafeJson } from "@/lib/serialize";
+import { hashSsnLastFour, encryptSsnLastFour, isSsnEnabled } from "@/lib/ssn";
+import { createLogger } from "@/lib/logger";
 
 // ─── Query schema for GET ────────────────────────────────
 
@@ -95,7 +99,8 @@ export const GET = withAuth(async (req, { user }) => {
     if (err instanceof Error && err.name === "ZodError") {
       return apiError("VALIDATION_ERROR", "Invalid query parameters", 400, err);
     }
-    console.error("[reports GET]", err);
+    const log = createLogger("reports", req);
+    log.error("Failed to list reports", err instanceof Error ? err : undefined);
     return apiError("INTERNAL_ERROR", "Failed to list reports", 500);
   }
 });
@@ -105,6 +110,9 @@ export const GET = withAuth(async (req, { user }) => {
  *
  * Resolves or creates the principal, then creates the report.
  * Reporter, compliance, or org_admin roles required.
+ *
+ * Now handles: SSN last 4 (encrypted + hashed), FEIN, DOB,
+ * spouse name, phone, and associated individuals.
  */
 export const POST = withAuth(
   withVerifiedOrg(
@@ -129,7 +137,42 @@ export const POST = withAuth(
 
         if (existing) {
           principalId = existing.id;
+
+          // Update principal with new info if provided and not already set
+          const updates: Record<string, unknown> = {};
+          if (data.principal.fein && !existing.fein) {
+            updates.fein = normalizeFein(data.principal.fein);
+          }
+          if (data.principal.dateOfBirth && !existing.dateOfBirth) {
+            updates.dateOfBirth = new Date(data.principal.dateOfBirth);
+          }
+          if (data.principal.spouseName && !existing.spouseName) {
+            updates.spouseName = data.principal.spouseName;
+            updates.spouseNameNormalized = normalizePrincipalName(data.principal.spouseName);
+          }
+          if (data.principal.phoneNumber && !existing.phoneNumber) {
+            updates.phoneNumber = normalizePhoneNumber(data.principal.phoneNumber);
+          }
+          if (data.principal.ssnLastFour && !existing.ssnLastFourHash && isSsnEnabled()) {
+            updates.ssnLastFourEnc = encryptSsnLastFour(data.principal.ssnLastFour);
+            updates.ssnLastFourHash = hashSsnLastFour(data.principal.ssnLastFour);
+          }
+
+          if (Object.keys(updates).length > 0) {
+            await prisma.principal.update({
+              where: { id: principalId },
+              data: updates,
+            });
+          }
         } else {
+          // Prepare SSN fields
+          let ssnLastFourEnc: string | undefined;
+          let ssnLastFourHash: string | undefined;
+          if (data.principal.ssnLastFour && isSsnEnabled()) {
+            ssnLastFourEnc = encryptSsnLastFour(data.principal.ssnLastFour);
+            ssnLastFourHash = hashSsnLastFour(data.principal.ssnLastFour);
+          }
+
           // Create new principal
           const principal = await prisma.principal.create({
             data: {
@@ -137,6 +180,19 @@ export const POST = withAuth(
               canonicalName: data.principal.canonicalName,
               nameNormalized,
               state: data.principal.state,
+              ssnLastFourEnc,
+              ssnLastFourHash,
+              fein: data.principal.fein ? normalizeFein(data.principal.fein) : undefined,
+              dateOfBirth: data.principal.dateOfBirth
+                ? new Date(data.principal.dateOfBirth)
+                : undefined,
+              spouseName: data.principal.spouseName,
+              spouseNameNormalized: data.principal.spouseName
+                ? normalizePrincipalName(data.principal.spouseName)
+                : undefined,
+              phoneNumber: data.principal.phoneNumber
+                ? normalizePhoneNumber(data.principal.phoneNumber)
+                : undefined,
               identifiers: data.principal.identifiers
                 ? {
                     createMany: {
@@ -161,9 +217,41 @@ export const POST = withAuth(
                     },
                   }
                 : undefined,
+              associates: data.principal.associates
+                ? {
+                    createMany: {
+                      data: data.principal.associates.map((assoc) => ({
+                        name: assoc.name,
+                        nameNormalized: normalizePrincipalName(assoc.name),
+                        relationship: assoc.relationship,
+                        ssnLastFourHash:
+                          assoc.ssnLastFour && isSsnEnabled()
+                            ? hashSsnLastFour(assoc.ssnLastFour)
+                            : undefined,
+                      })),
+                    },
+                  }
+                : undefined,
             },
           });
           principalId = principal.id;
+        }
+
+        // If principal already existed, still add new associates
+        if (existing && data.principal.associates?.length) {
+          await prisma.principalAssociate.createMany({
+            data: data.principal.associates.map((assoc) => ({
+              principalId,
+              name: assoc.name,
+              nameNormalized: normalizePrincipalName(assoc.name),
+              relationship: assoc.relationship,
+              ssnLastFourHash:
+                assoc.ssnLastFour && isSsnEnabled()
+                  ? hashSsnLastFour(assoc.ssnLastFour)
+                  : undefined,
+            })),
+            skipDuplicates: true,
+          });
         }
 
         // Create report
@@ -215,7 +303,8 @@ export const POST = withAuth(
         if (err instanceof Error && err.name === "ZodError") {
           return apiError("VALIDATION_ERROR", "Invalid request body", 400, err);
         }
-        console.error("[reports POST]", err);
+        const log = createLogger("reports", req);
+        log.error("Failed to create report", err instanceof Error ? err : undefined);
         return apiError("INTERNAL_ERROR", "Failed to create report", 500);
       }
     })

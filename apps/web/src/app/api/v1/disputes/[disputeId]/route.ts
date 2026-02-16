@@ -3,6 +3,7 @@ import { prisma } from "@/lib/db";
 import { withAuth, withVerifiedOrg, withRoles, apiSuccess, apiError, parseBody } from "@/lib/api";
 import { UpdateDisputeSchema } from "@surety/shared";
 import { logAudit } from "@/lib/audit";
+import { createLogger } from "@/lib/logger";
 
 /**
  * PATCH /api/v1/disputes/:disputeId — Update dispute status and resolution.
@@ -46,7 +47,7 @@ export const PATCH = withAuth(
         if (err instanceof Error && err.name === "ZodError") {
           return apiError("VALIDATION_ERROR", "Invalid request body", 400, err);
         }
-        console.error("[disputes PATCH]", err);
+        createLogger("disputes/[disputeId]", req).error("Failed to update dispute", err instanceof Error ? err : undefined);
         return apiError("INTERNAL_ERROR", "Failed to update dispute", 500);
       }
     })

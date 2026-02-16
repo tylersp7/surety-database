@@ -1,14 +1,14 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { UserButton } from "@clerk/nextjs";
+import { UserButton, useUser } from "@clerk/nextjs";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
 import { ScrollArea } from "@/components/ui/scroll-area";
-import { Shield } from "lucide-react";
+import { Shield, Users } from "lucide-react";
 import { apiFetch } from "@/lib/api-client";
 
 const navItems = [
@@ -27,7 +27,11 @@ export default function DashboardLayout({
   children: React.ReactNode;
 }) {
   const pathname = usePathname();
+  const { user: clerkUser } = useUser();
   const [isAdmin, setIsAdmin] = useState(false);
+
+  const userRole = (clerkUser?.publicMetadata as { role?: string } | undefined)?.role;
+  const isOrgAdmin = userRole === "org_admin";
 
   useEffect(() => {
     apiFetch<{ isAdmin: boolean }>("/admin/status").then(({ data }) => {
@@ -72,9 +76,26 @@ export default function DashboardLayout({
                 </Button>
               );
             })}
-            {isAdmin && (
+            {(isOrgAdmin || isAdmin) && (
               <>
                 <Separator className="my-2" />
+                <Button
+                  variant={pathname === "/app/team" ? "secondary" : "ghost"}
+                  className={cn(
+                    "w-full justify-start gap-2 text-sm font-normal",
+                    pathname === "/app/team" && "font-medium"
+                  )}
+                  asChild
+                >
+                  <Link href="/app/team">
+                    <Users className="h-3.5 w-3.5" />
+                    Team &amp; Agents
+                  </Link>
+                </Button>
+              </>
+            )}
+            {isAdmin && (
+              <>
                 <Button
                   variant={pathname.startsWith("/app/admin") ? "secondary" : "ghost"}
                   className={cn(

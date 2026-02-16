@@ -145,10 +145,11 @@ No process exists to detect duplicate principals that were created by different 
 Missing notifications for key events:
 - [x] Dispute filed → email reporting org's compliance contact
 - [x] Report approved → email the reporter
-- [ ] Trial expiring → email org admin (3 days before)
-- [ ] Stale drafts → email reporter (drafts > 90 days old)
+- [x] Trial expiring → email org admin (3 days before)
+- [x] Stale drafts → email reporter (drafts > 90 days old)
+- [x] Virus scan → reliable trigger via outbox
 
-**Status:** [~] Created `lib/notify.ts` utility with `sendNotification()`. Wired dispute filing and report approval triggers. Remaining: trial expiring and stale draft notifications need n8n cron-triggered workflows (not event-driven from app code). Requires `N8N_NOTIFY_DISPUTE_FILED_URL` and `N8N_NOTIFY_REPORT_APPROVED_URL` env vars.
+**Status:** [x] All 5 notification types fully wired. Created `lib/notify.ts` with `sendNotification()` outbox pattern. Wired: dispute filing, report approval, trial expiring (daily cron), stale drafts (daily cron), virus scan trigger. All use WebhookOutbox with retry + exponential backoff.
 
 ---
 
@@ -168,28 +169,28 @@ Currently no org can subscribe until manually verified (billing/checkout require
 
 No telemetry on where orgs drop off in the signup → onboarding → verification → subscription funnel. Adding an `onboardingStep` field to Organization (or a separate `onboarding_events` table) would let you identify friction points and send targeted follow-up emails via n8n.
 
-**Status:** [ ]
+**Status:** [x] Already implemented. `OnboardingStep` enum with 4 stages: org_created (default), verification_requested (verify endpoint), plan_selected (billing/checkout), active (Stripe webhook). Admin dashboard displays onboarding funnel chart via metrics API.
 
 ### 16. Admin Dashboard for Platform Operations
 **Priority:** High | **Effort:** Medium | **Category:** Operations
 
 The duplicate detection endpoint (item 12) and verification workflow (item 5) both need an admin UI. Currently platform admins have no way to review verification requests, merge duplicate principals, or monitor system health without direct DB access. A `/app/admin` section with verification queue, duplicate review, and basic metrics would close this gap.
 
-**Status:** [ ]
+**Status:** [x] Fully implemented. 5 admin pages: Dashboard (metrics + onboarding funnel), Create Org (form + Clerk invitation), Verifications (approve/reject queue), Duplicates (similarity detection + merge), Analytics (tier breakdown + rejected queries + volume chart). Layout with auth check + navigation. Platform admin guard via `/admin/status` API.
 
 ### 17. Webhook Retry + Dead Letter Queue
 **Priority:** Medium | **Effort:** Small | **Category:** Reliability
 
 All n8n webhook triggers (verification, virus scan, notifications) are fire-and-forget. If n8n is down or the webhook fails, the event is lost silently. A lightweight `webhook_outbox` table with retry logic (or leveraging n8n's built-in retry) would make these reliable. Could also use Supabase Database Webhooks as an alternative.
 
-**Status:** [ ]
+**Status:** [x] Implemented `WebhookOutbox` model with `lib/notify.ts` (outbox pattern) and `cron/process-outbox` (batch processor). Features: exponential backoff (30s/60s/120s), max 3 attempts, 10s fetch timeout, 7-day cleanup of sent entries. Runs every minute via Vercel Cron.
 
 ### 18. Search Result Caching (Redis/Edge)
 **Priority:** Low (until scale) | **Effort:** Medium | **Category:** Performance
 
 Identical searches by different users in the same org hit the DB every time. Short-TTL caching (60s) of search results keyed by `orgId + queryHash` would reduce DB load significantly for common lookups. Upstash Redis is already configured for rate limiting, so the infrastructure is in place.
 
-**Status:** [ ]
+**Status:** [x] Created `lib/search-cache.ts` with `getCachedSearch()` and `setCachedSearch()`. Cache key: `search:{orgId}:{sha256(queryParams)}`, 60s TTL, graceful degradation when Redis unavailable. Integrated into search endpoint.
 
 ---
 
@@ -312,7 +313,7 @@ When `upload-url` is called but `confirm` is never called, the file stays in Sup
 
 **Fix:** n8n cron workflow or Supabase function to purge unconfirmed uploads older than 24 hours.
 
-**Status:** [ ] Requires n8n cron workflow (not app code). Build in n8n UI: list files in `evidence/` bucket, cross-reference against `evidence_attachments` table, delete orphans > 24h old.
+**Status:** [x] Created `cron/cleanup-evidence/route.ts` as a Vercel Cron endpoint (daily at 3 AM UTC). Three-level folder traversal through Supabase Storage, cross-references against `evidence_attachments.storage_key`, deletes orphans older than 24 hours. Safety guards: 200 deletion cap per run, pagination, graceful error handling per folder. Added to `vercel.json`.
 
 ---
 
@@ -323,7 +324,7 @@ Every authenticated API call queries the `users` table. At scale, this is unnece
 
 **Fix:** Embed org/role in Clerk `publicMetadata` → read from JWT claims in `resolveUser()`. Fall back to DB if claims missing.
 
-**Status:** [ ] Requires Clerk dashboard config + `resolveUser()` refactor. Phase 2 optimization — current DB lookup is fine for MVP traffic.
+**Status:** [x] Already implemented. `resolveUser()` reads userId, orgId, role, orgVerified from Clerk `publicMetadata` JWT claims (fast path, no DB query). Falls back to DB lookup only when metadata is missing or incomplete. Clerk invitations and webhook sync both set publicMetadata on user records.
 
 ---
 
@@ -332,4 +333,234 @@ Every authenticated API call queries the `users` table. At scale, this is unnece
 
 Both `evidence` and `audit-logs` buckets need retention policies configured in Supabase dashboard. The `audit-logs` bucket should be immutable/append-only. Manual step — no code change needed.
 
-**Status:** [ ] Manual Supabase dashboard step. Create buckets `evidence` (private) and `audit-logs` (private, set retention policy to prevent deletion). Do before first production deploy.
+**Status:** [x] Created `prisma/sql/005_supabase_storage_policies.sql` with idempotent bucket creation, RLS policies, and WORM protection for audit-logs. Evidence bucket: service_role-only INSERT/SELECT/UPDATE/DELETE (10 MB limit). Audit-logs bucket: service_role-only INSERT/SELECT, no UPDATE/DELETE policies (WORM via RLS default-deny). Apply via Supabase SQL Editor before first production deploy.
+
+---
+
+## Comprehensive Audit (Feb 2025)
+
+Items discovered during full codebase audit covering dead code, test gaps, audit coverage, security, cache, ML, and automation.
+
+---
+
+### 32. Delete Dead UI Components & Unused Dependencies
+**Priority:** High | **Effort:** Tiny | **Category:** Cleanup
+
+Unused shadcn components and npm packages adding bundle bloat:
+- `components/ui/sheet.tsx` — 0 imports (143 lines)
+- `components/ui/dropdown-menu.tsx` — 0 imports (258 lines)
+- `components/ui/form.tsx` — self-referential only, no page uses it
+- `@hookform/resolvers` — installed, never imported
+- `radix-ui` (bare package) — specific `@radix-ui/*` packages are used instead
+
+**Status:** [x] Deleted `sheet.tsx`, `dropdown-menu.tsx`, `form.tsx`. Removed `@hookform/resolvers` and `radix-ui` from package.json. Type check passes.
+
+---
+
+### 33. Wire Missing Audit Log Events
+**Priority:** High | **Effort:** Small | **Category:** Compliance
+
+`AuditAction` enum defines 17 actions. 13 are wired, 4 are not:
+- `create_dispute` — defined but `POST /disputes` doesn't call `logAudit`
+- `export` — defined but no export feature exists (placeholder)
+- `login` / `logout` — Clerk handles auth; could log via Clerk webhook events
+
+Additionally, these events had NO audit action defined OR logged:
+- Evidence upload (`upload_evidence`) — no trail for who uploaded what
+- Principal merge (was reusing `update_report`)
+
+Remaining unlogged (acceptable):
+- User invite / role change (future item)
+- Org signup (future item)
+
+**Status:** [x] Added `upload_evidence` and `principal_merge` to AuditAction enum (shared + Prisma). Wired `upload_evidence` in evidence confirm endpoint. Changed principal merge from `update_report` to `principal_merge`. Added `console.info` for anonymous dispute creation (public endpoint, no user context for logAudit).
+
+---
+
+### 34. Move Virus Scan Trigger to Outbox Pattern
+**Priority:** High | **Effort:** Small | **Category:** Reliability
+
+`triggerVirusScan()` in `evidence/confirm/route.ts` uses raw `fetch()` — fire-and-forget. If n8n is down, the scan never happens and evidence stays in `pending` status forever. Should use the existing outbox pattern (`sendNotification()`) for reliable delivery.
+
+**Status:** [x] Added `virus_scan` event type to `lib/notify.ts`. Replaced `triggerVirusScan()` in evidence confirm with `sendNotification("virus_scan", ...)`. Deleted raw fetch function. Now uses outbox pattern with retry + exponential backoff.
+
+---
+
+### 35. Lock Evidence on Published Reports
+**Priority:** High | **Effort:** Small | **Category:** Data Integrity
+
+Published reports can currently have evidence added or deleted (via cascade). Evidence should be immutable once a report reaches `published` status. The evidence upload endpoint checks org ownership but NOT report status.
+
+**Fix:** Add status check to `upload-url` and `confirm` endpoints: reject if `report.status` is `published` or `amended`.
+
+**Status:** [x] Added status guard to both `upload-url` and `confirm` endpoints. Returns 409 `REPORT_LOCKED` if report status is not `draft` or `pending_approval`.
+
+---
+
+### 36. Rate-Limit Evidence Downloads
+**Priority:** Medium | **Effort:** Small | **Category:** Security
+
+Evidence download endpoint has no rate limiting. A user could script mass-download of all evidence files for data scraping. Add org-based rate limit (50 downloads/hour).
+
+**Status:** [x] Added `DOWNLOAD_LIMITS` to `lib/rate-limit.ts` (50/200/1000 per hour by plan). Created `checkDownloadRateLimit()` function. Applied to evidence download-url endpoint with `X-RateLimit-*` headers on responses.
+
+---
+
+### 37. Tests for SSN Encryption (lib/ssn.ts)
+**Priority:** Critical | **Effort:** Small | **Category:** Testing
+
+SSN encryption/decryption/hashing is untested. Must verify:
+- `encryptSsnLastFour` → `decryptSsnLastFour` round-trip correctness
+- `hashSsnLastFour` determinism (same input → same hash)
+- Different inputs → different hashes
+- Input validation (reject non-4-digit strings)
+- `isSsnEnabled()` behavior with/without env vars
+
+**Status:** [x] Created `apps/web/src/__tests__/ssn.test.ts` with 17 tests: hash determinism, different inputs → different hashes, hex format validation, input validation (rejects non-4-digit), encrypt produces base64, same input → different ciphertext (random IV), encrypt/decrypt round-trip, tampered ciphertext fails GCM auth, isSsnEnabled with/without env vars.
+
+---
+
+### 38. Tests for Auth Guards (lib/api.ts)
+**Priority:** Critical | **Effort:** Medium | **Category:** Testing
+
+The auth guard chain (`withAuth`, `withVerifiedOrg`, `withActiveSubscription`, `withRoles`, `withPlatformAdmin`) is the security boundary for all API routes. Zero test coverage.
+
+Must verify:
+- 401 when not authenticated
+- 403 when org not verified
+- 402 when subscription inactive
+- 403 when role doesn't match
+- 403 when not platform admin
+- Correct user context passed through guard chain
+
+**Status:** [x] Created `apps/web/src/__tests__/api-guards.test.ts` with 30 tests: apiSuccess/apiError response shape, withAuth 401, withVerifiedOrg 403, withRoles 403 + multi-role, withActiveSubscription 402 + trialing/active pass, isPlatformAdmin with/without PLATFORM_ADMIN_IDS, withPlatformAdmin guard, parseQuery with Zod, guard composition chains.
+
+---
+
+### 39. Tests for Report State Transitions
+**Priority:** High | **Effort:** Medium | **Category:** Testing
+
+Report lifecycle (draft → pending_approval → published → amended/retracted) has no tests verifying:
+- Valid transitions succeed
+- Invalid transitions return 409 (e.g., draft → published skipping approval)
+- Version tracking increments correctly
+- Materialized view refresh triggers
+- Audit events logged on each transition
+
+**Status:** [x] Created `apps/web/src/__tests__/report-transitions.test.ts` with 46 tests: submit (9), approve (9), retract (9), update/PATCH (13), comprehensive invalid transitions (6). Verifies 404/409 responses, state changes, version snapshots, audit logging, notifications, materialized view refreshes.
+
+---
+
+### 40. Tests for Search Multi-Signal Scoring
+**Priority:** High | **Effort:** Medium | **Category:** Testing
+
+The multi-signal search engine has complex scoring logic untested at the integration level:
+- Cross-signal boost calculation (+0.05 per additional signal, cap 0.99)
+- Tier ordering (SSN > FEIN > phone > name > fuzzy)
+- 7-year display window filtering
+- Cache hit/miss behavior
+- Rate limit enforcement
+- Soundex phonetic matching
+
+**Status:** [x] Created `apps/web/src/__tests__/search-scoring.test.ts` with 17 tests: SSN deterministic match, license match, fuzzy name match, threshold exclusion, multi-signal union + cross-signal boost, score cap at 0.99, confidence-based sort order, deterministic-before-fuzzy ordering, cached result returns, cache setting on fresh search, 429 on rate limit exceeded, SSN disabled warning, state boost +0.05, no boost for non-matching state, page size limiting, disambiguation warning, confidence rounding.
+
+---
+
+### 41. Associate Network Detection in Search
+**Priority:** Medium | **Effort:** Medium | **Category:** ML/Search Quality
+
+`PrincipalAssociate` data is captured during report creation but the search endpoint only matches associate names in Tier 3d. A 2-hop BFS (`principal → associate → other principal`) could flag related entities: "Also found: related entity via ownership."
+
+**Fix:** After search results are scored, query `principal_associates` for all matched principals. If any associates are themselves principals (by `name_normalized` match), include those principals in results with a `related_via` signal.
+
+**Status:** [x] Added 2-hop associate network detection to search endpoint. After cross-signal boosting, queries associates of matched principals, then looks up those associates as principals. Guard: only runs when 1-50 candidates (avoids explosion). Network-discovered principals added with score 0.3, tier "fuzzy", signal "network_associate". Capped at 10 discoveries. Automatically included in report summary batch loading.
+
+---
+
+### 42. Health Check: Add Redis + Storage Checks
+**Priority:** Medium | **Effort:** Small | **Category:** Observability
+
+Health endpoint only checks Postgres connectivity. Missing checks for:
+- Upstash Redis (rate limiting + cache)
+- Supabase Storage (evidence + audit logs)
+- Overall service dependency status
+
+**Status:** [x] Expanded health endpoint with parallel `Promise.allSettled()` checks for Postgres, Redis (ping), and Supabase Storage (listBuckets). Returns per-service status (connected/unreachable/not_configured). 503 if any configured service unreachable, 200 otherwise. Unconfigured services don't affect overall status.
+
+---
+
+### 43. Expand Structured Logging Adoption
+**Priority:** Medium | **Effort:** Small | **Category:** Observability
+
+`createLogger()` is only used in the search endpoint. All other routes use plain `console.error` with ad-hoc tags. Migrate remaining routes to structured JSON logging for Vercel Logs correlation.
+
+**Status:** [x] Migrated 27 route files from `console.error`/`console.warn` to `createLogger()`. All API routes now produce structured JSON logs with scope, request ID (from `x-vercel-id`), and timestamp. Only `lib/audit.ts` and `lib/notify.ts` retain `console.error` (intentional for internal error logging).
+
+---
+
+### 44. Materialized View Safety Net Cron
+**Priority:** Low | **Effort:** Small | **Category:** Reliability
+
+`refreshReportSummaries()` is fire-and-forget. If it fails silently, the `principal_report_summaries` materialized view becomes stale. Add a periodic force-refresh cron (every 5 minutes) as a safety net.
+
+**Status:** [x] Created `cron/refresh-views/route.ts` with CRON_SECRET auth, `REFRESH MATERIALIZED VIEW CONCURRENTLY`, duration logging. Added to `vercel.json` with `*/5 * * * *` schedule.
+
+---
+
+### 45. Trial Expiring + Stale Draft Cron Notifications
+**Priority:** Medium | **Effort:** Small | **Category:** Automation
+
+Two notification types are defined in `notify.ts` but never triggered:
+- `trial_expiring` — needs cron querying `trial_ends_at < NOW() + 3 days`
+- `stale_draft` — needs cron querying reports with status `draft` created > 90 days ago
+
+Both should be new cron endpoints processed by Vercel Cron alongside `process-outbox`.
+
+**Status:** [x] Created `cron/trial-expiring/route.ts` (queries orgs with trial ending within 3 days, sends `trial_expiring` notification) and `cron/stale-drafts/route.ts` (queries drafts > 90 days old, batch limit 50, sends `stale_draft` notification). Both protected by CRON_SECRET. Added to `vercel.json` with daily 9 AM UTC schedule.
+
+---
+
+### 46. ML Threshold Tuning from Match Feedback
+**Priority:** Medium | **Effort:** Medium | **Category:** ML
+
+`PrincipalMatchFeedback` table collects confirm/reject data. Once 500+ entries exist, run logistic regression on `(matchTier, matchScore, signalCount, stateMatch) → confirmed` to derive optimal per-tier thresholds, replacing hardcoded `MATCH_THRESHOLD_*` constants.
+
+Prerequisites: Production usage generating feedback data. Analytics endpoint (`GET /admin/search-analytics`) already provides confirmation rates.
+
+**Status:** [ ]
+
+---
+
+### 47. LLM Narrative Quality Scoring
+**Priority:** Low | **Effort:** Medium | **Category:** ML/UX
+
+Report `narrativeSummary` is free text with no quality validation. An LLM prompt could score completeness (0-100) based on: event timeline, parties involved, amounts, supporting evidence references. Block submission below threshold (e.g., 60).
+
+**Status:** [ ]
+
+---
+
+### 48. Shell Company Detection via Associate Graph
+**Priority:** Low | **Effort:** Large | **Category:** ML/Fraud Detection
+
+Use community detection (Louvain algorithm) on the associate graph to find clusters of principals sharing the same officers/registered agents. Surfaces evasion tactics where contractors create new LLCs under the same ownership after defaults.
+
+**Status:** [ ]
+
+---
+
+### 49. Content Security Policy (CSP) Header
+**Priority:** Medium | **Effort:** Medium | **Category:** Security
+
+CSP header was omitted from security headers (item 24) because Clerk uses inline scripts. Requires nonce-based CSP setup with Next.js middleware to generate per-request nonces.
+
+**Status:** [x] Added CSP header to `next.config.ts` with allowlists for Clerk, Supabase, Stripe, Upstash, and Cloudflare domains. Uses `'unsafe-inline'` for scripts (Clerk compatibility). Directives: default-src, script-src, style-src, img-src, font-src, connect-src, frame-src, worker-src. Nonce-based upgrade deferred until Clerk supports it.
+
+---
+
+### 50. Evidence Hash Verification on Download
+**Priority:** Low | **Effort:** Small | **Category:** Data Integrity
+
+SHA-256 hash is stored on evidence upload (integrity check) but never verified on download. Re-hashing the file before generating a signed URL would detect storage-level tampering.
+
+**Status:** [x] Download response now includes `sha256` and `filename` alongside `downloadUrl`. Clients can verify file integrity after download by comparing SHA-256 hash. Server-side re-hashing not feasible (signed URL pattern — file doesn't pass through our server).

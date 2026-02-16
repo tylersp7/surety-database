@@ -4,6 +4,7 @@ import { withAuth, withPlatformAdmin, apiSuccess, apiError } from "@/lib/api";
 import { logAudit } from "@/lib/audit";
 import { clerkClient } from "@clerk/nextjs/server";
 import { z } from "zod";
+import { createLogger } from "@/lib/logger";
 
 const VerifyOrgSchema = z.object({
   action: z.enum(["approve", "reject"]),
@@ -49,7 +50,7 @@ export const PATCH = withAuth(
       if (err instanceof Error && err.name === "ZodError") {
         return apiError("VALIDATION_ERROR", "Invalid request body", 400, err);
       }
-      console.error("[admin/orgs/verify]", err);
+      createLogger("admin/orgs/[orgId]/verify", req).error("Failed to update verification", err instanceof Error ? err : undefined);
       return apiError("INTERNAL_ERROR", "Failed to update verification", 500);
     }
   })
@@ -71,11 +72,11 @@ function syncOrgVerifiedToClerk(orgId: string, verified: boolean) {
         clerk.users.updateUserMetadata(u.authSubject, {
           publicMetadata: { orgVerified: verified },
         }).catch((err) => {
-          console.error(`[admin/verify] Failed to sync Clerk metadata for ${u.authSubject}:`, err);
+          createLogger("admin/orgs/[orgId]/verify").error("Failed to sync Clerk metadata", err instanceof Error ? err : { authSubject: u.authSubject });
         });
       }
     })
     .catch((err) => {
-      console.error("[admin/verify] Failed to sync Clerk metadata:", err);
+      createLogger("admin/orgs/[orgId]/verify").error("Failed to sync Clerk metadata", err instanceof Error ? err : undefined);
     });
 }

@@ -1,11 +1,21 @@
 import { Ratelimit } from "@upstash/ratelimit";
 import { Redis } from "@upstash/redis";
 
+type WindowSpec = `${number} ${"s" | "m" | "h" | "d"}`;
+type LimitsMap = Record<string, { requests: number; window: WindowSpec }>;
+
 // Per-org rate limits by subscription plan (requests per hour)
-const SEARCH_LIMITS: Record<string, { requests: number; window: `${number} ${"s" | "m" | "h" | "d"}` }> = {
+const SEARCH_LIMITS: LimitsMap = {
   starter: { requests: 100, window: "1 h" },
   professional: { requests: 500, window: "1 h" },
   enterprise: { requests: 2000, window: "1 h" },
+};
+
+// Per-org evidence download limits (prevents mass scraping)
+const DOWNLOAD_LIMITS: LimitsMap = {
+  starter: { requests: 50, window: "1 h" },
+  professional: { requests: 200, window: "1 h" },
+  enterprise: { requests: 1000, window: "1 h" },
 };
 
 let redis: Redis | null = null;
@@ -22,13 +32,13 @@ function getRedis(): Redis | null {
 
 const limiters = new Map<string, Ratelimit>();
 
-function getLimiter(scope: string, plan: string): Ratelimit | null {
+function getLimiter(scope: string, plan: string, limits: LimitsMap = SEARCH_LIMITS): Ratelimit | null {
   const r = getRedis();
   if (!r) return null;
 
   const key = `${scope}:${plan}`;
   if (!limiters.has(key)) {
-    const config = SEARCH_LIMITS[plan] ?? SEARCH_LIMITS.starter;
+    const config = limits[plan] ?? limits.starter;
     limiters.set(
       key,
       new Ratelimit({
@@ -60,6 +70,28 @@ export async function checkRateLimit(
 ): Promise<RateLimitResult> {
   const effectivePlan = plan ?? "starter";
   const limiter = getLimiter(scope, effectivePlan);
+
+  if (!limiter) {
+    if (process.env.NODE_ENV !== "test") {
+      console.warn("[rate-limit] Upstash Redis not configured — rate limiting disabled");
+    }
+    return { success: true, limit: 0, remaining: 0, reset: 0 };
+  }
+
+  return limiter.limit(orgId);
+}
+
+/**
+ * Check download rate limit for an org. Prevents mass evidence scraping.
+ *
+ * If Upstash is not configured, rate limiting is bypassed with a console warning.
+ */
+export async function checkDownloadRateLimit(
+  orgId: string,
+  plan: string | null
+): Promise<RateLimitResult> {
+  const effectivePlan = plan ?? "starter";
+  const limiter = getLimiter("download", effectivePlan, DOWNLOAD_LIMITS);
 
   if (!limiter) {
     if (process.env.NODE_ENV !== "test") {

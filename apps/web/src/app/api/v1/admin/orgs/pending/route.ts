@@ -1,5 +1,6 @@
 import { withAuth, withPlatformAdmin, apiSuccess, apiError } from "@/lib/api";
 import { prisma } from "@/lib/db";
+import { createLogger } from "@/lib/logger";
 
 /**
  * GET /api/v1/admin/orgs/pending — List orgs awaiting verification.
@@ -27,7 +28,7 @@ export const GET = withAuth(
 
       return apiSuccess({ orgs, total: orgs.length });
     } catch (err) {
-      console.error("[admin/orgs/pending]", err);
+      createLogger("admin/orgs/pending").error("Failed to fetch pending orgs", err instanceof Error ? err : undefined);
       return apiError("INTERNAL_ERROR", "Failed to fetch pending orgs", 500);
     }
   })

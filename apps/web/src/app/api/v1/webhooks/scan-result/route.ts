@@ -2,6 +2,7 @@ import { NextRequest } from "next/server";
 import { prisma } from "@/lib/db";
 import { apiSuccess, apiError } from "@/lib/api";
 import { z } from "zod";
+import { createLogger } from "@/lib/logger";
 
 const ScanResultSchema = z.object({
   evidenceId: z.string().uuid(),
@@ -32,7 +33,7 @@ export async function POST(req: NextRequest) {
 
     // If quarantined, we could delete from storage or flag the report
     if (data.status === "quarantined") {
-      console.warn(`[scan] Evidence ${data.evidenceId} quarantined: ${data.details}`);
+      createLogger("webhooks/scan-result", req).warn("Evidence quarantined", { evidenceId: data.evidenceId, details: data.details });
     }
 
     return apiSuccess({ evidenceId: evidence.id, scanStatus: evidence.scanStatus });
@@ -40,7 +41,7 @@ export async function POST(req: NextRequest) {
     if (err instanceof z.ZodError) {
       return apiError("VALIDATION_ERROR", "Invalid scan result", 400, err);
     }
-    console.error("[scan-result]", err);
+    createLogger("webhooks/scan-result", req).error("Failed to process scan result", err instanceof Error ? err : undefined);
     return apiError("INTERNAL_ERROR", "Failed to process scan result", 500);
   }
 }

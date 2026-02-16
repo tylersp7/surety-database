@@ -12,13 +12,15 @@ type NotificationEvent =
   | "dispute_filed"
   | "report_approved"
   | "trial_expiring"
-  | "stale_draft";
+  | "stale_draft"
+  | "virus_scan";
 
 const WEBHOOK_ENV_MAP: Record<NotificationEvent, string> = {
   dispute_filed: "N8N_NOTIFY_DISPUTE_FILED_URL",
   report_approved: "N8N_NOTIFY_REPORT_APPROVED_URL",
   trial_expiring: "N8N_NOTIFY_TRIAL_EXPIRING_URL",
   stale_draft: "N8N_NOTIFY_STALE_DRAFT_URL",
+  virus_scan: "N8N_VIRUS_SCAN_WEBHOOK_URL",
 };
 
 /**

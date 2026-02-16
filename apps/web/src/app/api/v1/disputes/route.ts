@@ -5,6 +5,7 @@ import { prisma } from "@/lib/db";
 import { apiSuccess, apiError, parseBody } from "@/lib/api";
 import { CreateDisputeSchema } from "@surety/shared";
 import { sendNotification } from "@/lib/notify";
+import { createLogger } from "@/lib/logger";
 
 // ---------------------------------------------------------------------------
 // IP-based rate limiter for this public endpoint (5 req / hour, sliding window)
@@ -62,7 +63,8 @@ export async function POST(req: NextRequest) {
         );
       }
     } else if (process.env.NODE_ENV !== "test") {
-      console.warn("[disputes POST] Upstash Redis not configured — IP rate limiting disabled");
+      const log = createLogger("disputes", req);
+      log.warn("Upstash Redis not configured — IP rate limiting disabled");
     }
 
     const data = await parseBody(req, CreateDisputeSchema);
@@ -100,6 +102,15 @@ export async function POST(req: NextRequest) {
       },
     });
 
+    // Audit log for public/anonymous dispute creation
+    const forwarded = req.headers.get("x-forwarded-for");
+    const ip =
+      (forwarded ? forwarded.split(",")[0].trim() : null) ??
+      req.headers.get("x-real-ip") ??
+      "unknown";
+    const log = createLogger("disputes", req);
+    log.info("Dispute created", { disputeId: dispute.id, reportId: data.reportId, ip });
+
     // Notify reporting org's compliance contact via n8n
     if (data.reportId) {
       const reportWithOrg = await prisma.report.findUnique({
@@ -125,7 +136,7 @@ export async function POST(req: NextRequest) {
     if (err instanceof Error && err.name === "ZodError") {
       return apiError("VALIDATION_ERROR", "Invalid request body", 400, err);
     }
-    console.error("[disputes POST]", err);
+    createLogger("disputes", req).error("Failed to submit dispute", err instanceof Error ? err : undefined);
     return apiError("INTERNAL_ERROR", "Failed to submit dispute", 500);
   }
 }

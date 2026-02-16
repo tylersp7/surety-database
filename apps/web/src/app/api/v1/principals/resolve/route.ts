@@ -11,6 +11,7 @@ import {
   MATCH_SCORE_CAP,
 } from "@surety/shared";
 import type { PrincipalSearchResult } from "@surety/shared";
+import { createLogger } from "@/lib/logger";
 
 /**
  * POST /api/v1/principals/resolve
@@ -125,7 +126,7 @@ export const POST = withAuth(
       if (err instanceof Error && err.name === "ZodError") {
         return apiError("VALIDATION_ERROR", "Invalid request body", 400, err);
       }
-      console.error("[principals/resolve]", err);
+      createLogger("principals/resolve", req).error("Failed to resolve principal", err instanceof Error ? err : undefined);
       return apiError("INTERNAL_ERROR", "Failed to resolve principal", 500);
     }
   })

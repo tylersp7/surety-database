@@ -35,7 +35,9 @@
     "NEXT_PUBLIC_APP_URL",
     "NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY",
     "PLATFORM_ADMIN_IDS",
-    "CRON_SECRET"
+    "CRON_SECRET",
+    "SSN_ENCRYPTION_KEY",
+    "SSN_HMAC_KEY"
   ],
   "tasks": {
     "build": {

@@ -42,6 +42,8 @@ export interface PrincipalSearchResult {
   state: string | null;
   matchConfidence: number;
   matchTier: "deterministic" | "strong" | "fuzzy";
+  /** Which search signals matched (e.g. "ssn", "fein", "name_fuzzy", "spouse", "associate") */
+  matchSignals?: string[];
   summary: {
     totalReports: number;
     paidClaimCount: number;

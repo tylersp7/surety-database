@@ -1,8 +1,10 @@
 // Principal matching thresholds
 export const MATCH_THRESHOLD_DETERMINISTIC = 1.0;
+export const MATCH_THRESHOLD_FEIN = 0.95;
 export const MATCH_THRESHOLD_STRONG = 0.92;
 export const MATCH_THRESHOLD_FUZZY_MIN = 0.55;
 export const MATCH_STATE_BOOST = 0.1;
+export const MATCH_CROSS_SIGNAL_BOOST = 0.05;
 export const MATCH_SCORE_CAP = 0.99;
 
 // Report constraints
@@ -87,4 +89,27 @@ export const ENTITY_SUFFIXES = [
   "PC",
   "PA",
   "DBA",
+] as const;
+
+// Generational suffixes to strip from individual names
+export const GENERATIONAL_SUFFIXES = [
+  "JR",
+  "SR",
+  "II",
+  "III",
+  "IV",
+  "V",
+  "JUNIOR",
+  "SENIOR",
+] as const;
+
+// Associate relationship types
+export const ASSOCIATE_RELATIONSHIPS = [
+  "owner",
+  "spouse",
+  "partner",
+  "officer",
+  "registered_agent",
+  "guarantor",
+  "director",
 ] as const;

@@ -4,6 +4,7 @@ import { withAuth, withVerifiedOrg, apiSuccess, apiError } from "@/lib/api";
 import { REPORT_DISPLAY_WINDOW_YEARS } from "@surety/shared";
 import { logAudit } from "@/lib/audit";
 import { serializeReport } from "@/lib/serialize";
+import { decryptSsnLastFour, isSsnEnabled } from "@/lib/ssn";
 
 /** Reports older than 7 years are excluded from public-facing views */
 const displayWindowCutoff = () => {
@@ -51,8 +52,22 @@ export const GET = withAuth(
 
     logAudit(user, "view_principal", req, { principalId });
 
+    // Strip encrypted/hashed SSN fields — never send ciphertext to client
+    const { ssnLastFourEnc, ssnLastFourHash, ...safePrincipal } = principal;
+
+    // Decrypt SSN for display (only when encryption keys are configured)
+    let ssnLastFour: string | null = null;
+    if (ssnLastFourEnc && isSsnEnabled()) {
+      try {
+        ssnLastFour = decryptSsnLastFour(ssnLastFourEnc);
+      } catch {
+        ssnLastFour = null;
+      }
+    }
+
     return apiSuccess({
-      ...principal,
+      ...safePrincipal,
+      ssnLastFour,
       reports: principal.reports.map(serializeReport),
     });
   })

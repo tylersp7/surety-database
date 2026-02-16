@@ -37,9 +37,17 @@ enum BondType {
   contract_performance
   contract_payment
   contract_bid
+  contract_subdivision
   commercial_license_permit
   commercial_maintenance_warranty
   commercial_supply
+  commercial_public_official
+  commercial_court_judicial
+  commercial_probate_fiduciary
+  commercial_erisa_fidelity
+  commercial_environmental
+  commercial_customs_tax
+  commercial_motor_vehicle_dealer
 }
 
 enum EventType {
@@ -47,6 +55,12 @@ enum EventType {
   formal_default_takeover
   cancellation_for_cause
   unreimbursed_loss
+  claim_filed
+  settlement
+  voluntary_surrender
+  indemnity_demand
+  material_misrepresentation
+  regulatory_action
 }
 
 enum ReportStatus {
@@ -109,6 +123,8 @@ enum AuditAction {
   match_feedback
   payment_failed
   verify_org
+  upload_evidence
+  principal_merge
 }
 
 // ─── Models ─────────────────────────────────────────────
@@ -170,23 +186,34 @@ model User {
 }
 
 model Principal {
-  id            String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  principalType PrincipalType @map("principal_type")
-  canonicalName String        @map("canonical_name")
-  nameNormalized String       @map("name_normalized")
-  state         String?
-  createdAt     DateTime      @default(now()) @map("created_at") @db.Timestamptz
-  updatedAt     DateTime      @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
+  id              String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  principalType   PrincipalType @map("principal_type")
+  canonicalName   String        @map("canonical_name")
+  nameNormalized  String        @map("name_normalized")
+  state           String?
+  // PII fields — SSN encrypted at rest, hash for search
+  ssnLastFourEnc  String?       @map("ssn_last_four_enc")   // AES-256-GCM encrypted
+  ssnLastFourHash String?       @map("ssn_last_four_hash")  // HMAC-SHA256 for lookup
+  fein            String?                                    // Federal EIN (XX-XXXXXXX)
+  dateOfBirth     DateTime?     @map("date_of_birth") @db.Date
+  spouseName      String?       @map("spouse_name")
+  spouseNameNormalized String?  @map("spouse_name_normalized")
+  phoneNumber     String?       @map("phone_number")
+  createdAt       DateTime      @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt       DateTime      @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
 
   identifiers   PrincipalIdentifier[]
   aliases       PrincipalAlias[]
+  associates    PrincipalAssociate[]
   reports       Report[]
   disputes      Dispute[]
   matchFeedback PrincipalMatchFeedback[]
 
   @@index([state], map: "principals_state_idx")
+  @@index([ssnLastFourHash], map: "principals_ssn_hash_idx")
+  @@index([fein], map: "principals_fein_idx")
   @@map("principals")
-  // GIN trgm index on name_normalized created via SQL migration
+  // GIN trgm indexes on name_normalized, spouse_name_normalized via SQL migration
 }
 
 model PrincipalIdentifier {
@@ -214,6 +241,23 @@ model PrincipalAlias {
 
   @@map("principal_aliases")
   // GIN trgm index on alias_normalized created via SQL migration
+}
+
+model PrincipalAssociate {
+  id              String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  principalId     String   @map("principal_id") @db.Uuid
+  name            String
+  nameNormalized  String   @map("name_normalized")
+  relationship    String   // owner, spouse, partner, officer, registered_agent
+  ssnLastFourHash String?  @map("ssn_last_four_hash")
+  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  principal Principal @relation(fields: [principalId], references: [id], onDelete: Cascade)
+
+  @@index([principalId], map: "principal_associates_principal_idx")
+  @@index([ssnLastFourHash], map: "principal_associates_ssn_hash_idx")
+  @@map("principal_associates")
+  // GIN trgm index on name_normalized created via SQL migration
 }
 
 model Report {

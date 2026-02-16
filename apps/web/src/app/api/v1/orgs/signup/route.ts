@@ -1,41 +1,33 @@
 import { NextRequest } from "next/server";
-import { auth, clerkClient, currentUser } from "@clerk/nextjs/server";
+import { clerkClient } from "@clerk/nextjs/server";
 import { prisma } from "@/lib/db";
-import { apiSuccess, apiError, parseBody } from "@/lib/api";
+import {
+  withAuth,
+  withPlatformAdmin,
+  apiSuccess,
+  apiError,
+  parseBody,
+} from "@/lib/api";
 import { CreateOrgSchema } from "@surety/shared";
+import { z } from "zod";
+import { createLogger } from "@/lib/logger";
+
+const SignupBodySchema = CreateOrgSchema.extend({
+  foundingAdminEmail: z.string().email().optional(),
+});
 
 /**
- * POST /api/v1/orgs/signup — Requires Clerk session.
- * Creates a new organization + the founding User record atomically.
- * This is the critical step that bridges Clerk auth → local DB user.
+ * POST /api/v1/orgs/signup — Platform admin only.
+ * Creates a new organization and optionally invites a founding org_admin
+ * via Clerk invitation email.
  */
-export async function POST(req: NextRequest) {
-  try {
-    const { userId: clerkUserId } = await auth();
-    if (!clerkUserId) {
-      return apiError("UNAUTHORIZED", "Must be signed in to create an organization", 401);
-    }
+export const POST = withAuth(
+  withPlatformAdmin(async (req, { user }) => {
+    try {
+      const data = await parseBody(req, SignupBodySchema);
 
-    // Check if this Clerk user already has a local User record
-    const existingUser = await prisma.user.findUnique({
-      where: { authSubject: clerkUserId },
-    });
-    if (existingUser) {
-      return apiError("CONFLICT", "You already belong to an organization", 409);
-    }
-
-    const data = await parseBody(req, CreateOrgSchema);
-
-    // Get email from Clerk session
-    const clerkUser = await currentUser();
-    const email = clerkUser?.emailAddresses?.[0]?.emailAddress ?? "";
-    const fullName = [clerkUser?.firstName, clerkUser?.lastName]
-      .filter(Boolean)
-      .join(" ") || null;
-
-    // Create Org + User atomically
-    const result = await prisma.$transaction(async (tx) => {
-      const org = await tx.organization.create({
+      // Create the organization
+      const org = await prisma.organization.create({
         data: {
           orgType: data.orgType,
           legalName: data.legalName,
@@ -51,46 +43,61 @@ export async function POST(req: NextRequest) {
         },
       });
 
-      const user = await tx.user.create({
-        data: {
-          authSubject: clerkUserId,
+      let foundingUserId: string | null = null;
+
+      // If a founding admin email was provided, create a pending user + send Clerk invitation
+      if (data.foundingAdminEmail) {
+        const newUser = await prisma.user.create({
+          data: {
+            orgId: org.id,
+            authSubject: `pending_${crypto.randomUUID()}`,
+            email: data.foundingAdminEmail,
+            role: "org_admin",
+            isActive: false,
+          },
+        });
+        foundingUserId = newUser.id;
+
+        const clerk = await clerkClient();
+        try {
+          await clerk.invitations.createInvitation({
+            emailAddress: data.foundingAdminEmail,
+            redirectUrl: `${process.env.NEXT_PUBLIC_APP_URL}/app`,
+            publicMetadata: {
+              userId: newUser.id,
+              orgId: org.id,
+              role: "org_admin",
+              orgVerified: false,
+            },
+            ignoreExisting: true,
+          });
+        } catch (inviteErr) {
+          // Clean up the pending user if invitation fails
+          await prisma.user.delete({ where: { id: newUser.id } });
+          createLogger("orgs/signup", req).error("Clerk invitation failed", inviteErr instanceof Error ? inviteErr : undefined);
+          return apiError(
+            "INVITATION_FAILED",
+            "Organization created but failed to send invitation. Please try inviting the admin separately.",
+            500
+          );
+        }
+      }
+
+      return apiSuccess(
+        {
           orgId: org.id,
-          email,
-          fullName,
-          role: "org_admin",
-          isActive: true,
+          verificationStatus: org.verificationStatus,
+          foundingAdminInvited: !!data.foundingAdminEmail,
+          foundingUserId,
         },
-      });
-
-      return { org, user };
-    });
-
-    // Embed org/role in Clerk metadata to skip DB query on future requests
-    const clerk = await clerkClient();
-    clerk.users.updateUserMetadata(clerkUserId, {
-      publicMetadata: {
-        userId: result.user.id,
-        orgId: result.org.id,
-        role: result.user.role,
-        orgVerified: false,
-      },
-    }).catch((err) => {
-      console.error("[orgs/signup] Failed to set Clerk metadata:", err);
-    });
-
-    return apiSuccess(
-      {
-        orgId: result.org.id,
-        userId: result.user.id,
-        verificationStatus: result.org.verificationStatus,
-      },
-      201
-    );
-  } catch (err) {
-    if (err instanceof Error && err.name === "ZodError") {
-      return apiError("VALIDATION_ERROR", "Invalid request body", 400, err);
+        201
+      );
+    } catch (err) {
+      if (err instanceof Error && err.name === "ZodError") {
+        return apiError("VALIDATION_ERROR", "Invalid request body", 400, err);
+      }
+      createLogger("orgs/signup", req).error("Failed to create organization", err instanceof Error ? err : undefined);
+      return apiError("INTERNAL_ERROR", "Failed to create organization", 500);
     }
-    console.error("[orgs/signup]", err);
-    return apiError("INTERNAL_ERROR", "Failed to create organization", 500);
-  }
-}
+  })
+);

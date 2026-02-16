@@ -6,30 +6,6 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Separator } from "@/components/ui/separator";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { apiFetch } from "@/lib/api-client";
 import { BILLING_PLANS } from "@surety/shared";
@@ -37,30 +13,13 @@ import { formatCents } from "@surety/shared";
 
 interface OrgProfile {
   id: string;
-  orgName: string;
+  legalName: string;
+  dbaName: string | null;
   orgType: string;
-  domain: string | null;
   verificationStatus: string;
-  npnNumber: string | null;
+  npn: string | null;
   naicCode: string | null;
 }
-
-interface OrgUser {
-  id: string;
-  email: string;
-  firstName: string | null;
-  lastName: string | null;
-  role: string;
-  isActive: boolean;
-}
-
-const roleLabels: Record<string, string> = {
-  org_admin: "Admin",
-  reporter: "Reporter",
-  underwriter: "Underwriter",
-  compliance: "Compliance",
-  api_client: "API Client",
-};
 
 const verificationColors: Record<string, "default" | "secondary" | "outline" | "destructive"> = {
   pending: "secondary",
@@ -71,14 +30,11 @@ const verificationColors: Record<string, "default" | "secondary" | "outline" | "
 
 export default function SettingsPage() {
   const [org, setOrg] = useState<OrgProfile | null>(null);
-  const [users, setUsers] = useState<OrgUser[]>([]);
   const [loadingOrg, setLoadingOrg] = useState(true);
-  const [loadingUsers, setLoadingUsers] = useState(true);
   const [saving, setSaving] = useState(false);
 
   // Org form state
   const [orgName, setOrgName] = useState("");
-  const [domain, setDomain] = useState("");
 
   // Billing
   const [billingStatus, setBillingStatus] = useState<{
@@ -90,25 +46,13 @@ export default function SettingsPage() {
   const [loadingBilling, setLoadingBilling] = useState(true);
   const [openingPortal, setOpeningPortal] = useState(false);
 
-  // Invite dialog
-  const [inviteOpen, setInviteOpen] = useState(false);
-  const [inviteEmail, setInviteEmail] = useState("");
-  const [inviteRole, setInviteRole] = useState("reporter");
-  const [inviting, setInviting] = useState(false);
-
   useEffect(() => {
     apiFetch<OrgProfile>("/orgs/me").then(({ data }) => {
       if (data) {
         setOrg(data);
-        setOrgName(data.orgName);
-        setDomain(data.domain ?? "");
+        setOrgName(data.legalName);
       }
       setLoadingOrg(false);
-    });
-
-    apiFetch<{ users: OrgUser[] }>("/orgs/me/users").then(({ data }) => {
-      if (data) setUsers(data.users);
-      setLoadingUsers(false);
     });
 
     apiFetch<{
@@ -128,31 +72,11 @@ export default function SettingsPage() {
     const { data } = await apiFetch<OrgProfile>("/orgs/me", {
       method: "PATCH",
       body: JSON.stringify({
-        orgName: orgName.trim(),
-        domain: domain.trim() || null,
+        legalName: orgName.trim(),
       }),
     });
     if (data) setOrg(data);
     setSaving(false);
-  }
-
-  async function handleInvite() {
-    if (!inviteEmail.trim()) return;
-    setInviting(true);
-    const { data, error } = await apiFetch<OrgUser>("/orgs/me/users", {
-      method: "POST",
-      body: JSON.stringify({
-        email: inviteEmail.trim(),
-        role: inviteRole,
-      }),
-    });
-    if (data) {
-      setUsers((prev) => [...prev, data]);
-      setInviteOpen(false);
-      setInviteEmail("");
-      setInviteRole("reporter");
-    }
-    setInviting(false);
   }
 
   async function handleOpenBillingPortal() {
@@ -166,31 +90,18 @@ export default function SettingsPage() {
     setOpeningPortal(false);
   }
 
-  async function handleRoleChange(userId: string, newRole: string) {
-    const { error } = await apiFetch(`/orgs/me/users/${userId}`, {
-      method: "PATCH",
-      body: JSON.stringify({ role: newRole }),
-    });
-    if (!error) {
-      setUsers((prev) =>
-        prev.map((u) => (u.id === userId ? { ...u, role: newRole } : u))
-      );
-    }
-  }
-
   return (
     <div className="space-y-6">
       <div>
         <h1 className="text-2xl font-bold tracking-tight">Settings</h1>
         <p className="text-muted-foreground text-sm">
-          Manage your organization profile and team members.
+          Manage your organization profile and billing.
         </p>
       </div>
 
       <Tabs defaultValue="organization">
         <TabsList>
           <TabsTrigger value="organization">Organization</TabsTrigger>
-          <TabsTrigger value="team">Team Members</TabsTrigger>
           <TabsTrigger value="billing">Billing</TabsTrigger>
         </TabsList>
 
@@ -219,7 +130,7 @@ export default function SettingsPage() {
                   <form onSubmit={handleSaveOrg} className="space-y-4">
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                       <div className="space-y-2">
-                        <Label htmlFor="orgName">Organization Name</Label>
+                        <Label htmlFor="orgName">Legal Name</Label>
                         <Input
                           id="orgName"
                           value={orgName}
@@ -238,15 +149,12 @@ export default function SettingsPage() {
                           disabled
                         />
                       </div>
-                      <div className="space-y-2">
-                        <Label htmlFor="domain">Domain</Label>
-                        <Input
-                          id="domain"
-                          placeholder="example.com"
-                          value={domain}
-                          onChange={(e) => setDomain(e.target.value)}
-                        />
-                      </div>
+                      {org.dbaName && (
+                        <div className="space-y-2">
+                          <Label>DBA Name</Label>
+                          <Input value={org.dbaName} disabled />
+                        </div>
+                      )}
                       <div className="space-y-2">
                         <Label>
                           {org.orgType === "carrier"
@@ -257,7 +165,7 @@ export default function SettingsPage() {
                           value={
                             (org.orgType === "carrier"
                               ? org.naicCode
-                              : org.npnNumber) ?? "Not provided"
+                              : org.npn) ?? "Not provided"
                           }
                           disabled
                         />
@@ -291,83 +199,6 @@ export default function SettingsPage() {
           )}
         </TabsContent>
 
-        {/* Team Tab */}
-        <TabsContent value="team" className="space-y-4 mt-4">
-          <Card>
-            <CardHeader>
-              <div className="flex items-center justify-between">
-                <CardTitle className="text-base">
-                  Team Members ({loadingUsers ? "..." : users.length})
-                </CardTitle>
-                <Button size="sm" onClick={() => setInviteOpen(true)}>
-                  Invite User
-                </Button>
-              </div>
-            </CardHeader>
-            <CardContent>
-              {loadingUsers ? (
-                <p className="text-sm text-muted-foreground">Loading...</p>
-              ) : users.length === 0 ? (
-                <p className="text-sm text-muted-foreground py-8 text-center">
-                  No team members yet. Invite your first user.
-                </p>
-              ) : (
-                <Table>
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead>Name</TableHead>
-                      <TableHead>Email</TableHead>
-                      <TableHead>Role</TableHead>
-                      <TableHead>Status</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {users.map((user) => (
-                      <TableRow key={user.id}>
-                        <TableCell className="font-medium">
-                          {[user.firstName, user.lastName]
-                            .filter(Boolean)
-                            .join(" ") || "—"}
-                        </TableCell>
-                        <TableCell className="text-sm">
-                          {user.email}
-                        </TableCell>
-                        <TableCell>
-                          <Select
-                            value={user.role}
-                            onValueChange={(val) =>
-                              handleRoleChange(user.id, val)
-                            }
-                          >
-                            <SelectTrigger className="w-[140px]">
-                              <SelectValue />
-                            </SelectTrigger>
-                            <SelectContent>
-                              {Object.entries(roleLabels).map(
-                                ([value, label]) => (
-                                  <SelectItem key={value} value={value}>
-                                    {label}
-                                  </SelectItem>
-                                )
-                              )}
-                            </SelectContent>
-                          </Select>
-                        </TableCell>
-                        <TableCell>
-                          <Badge
-                            variant={user.isActive ? "default" : "outline"}
-                          >
-                            {user.isActive ? "Active" : "Inactive"}
-                          </Badge>
-                        </TableCell>
-                      </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
-              )}
-            </CardContent>
-          </Card>
-        </TabsContent>
         {/* Billing Tab */}
         <TabsContent value="billing" className="space-y-4 mt-4">
           {loadingBilling ? (
@@ -479,56 +310,6 @@ export default function SettingsPage() {
           )}
         </TabsContent>
       </Tabs>
-
-      {/* Invite Dialog */}
-      <Dialog open={inviteOpen} onOpenChange={setInviteOpen}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Invite Team Member</DialogTitle>
-            <DialogDescription>
-              Send an invitation to join your organization.
-            </DialogDescription>
-          </DialogHeader>
-          <div className="space-y-4">
-            <div className="space-y-2">
-              <Label htmlFor="inviteEmail">Email Address</Label>
-              <Input
-                id="inviteEmail"
-                type="email"
-                placeholder="colleague@example.com"
-                value={inviteEmail}
-                onChange={(e) => setInviteEmail(e.target.value)}
-              />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="inviteRole">Role</Label>
-              <Select value={inviteRole} onValueChange={setInviteRole}>
-                <SelectTrigger id="inviteRole">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {Object.entries(roleLabels).map(([value, label]) => (
-                    <SelectItem key={value} value={value}>
-                      {label}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-          </div>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setInviteOpen(false)}>
-              Cancel
-            </Button>
-            <Button
-              onClick={handleInvite}
-              disabled={inviting || !inviteEmail.trim()}
-            >
-              {inviting ? "Sending..." : "Send Invite"}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
     </div>
   );
 }

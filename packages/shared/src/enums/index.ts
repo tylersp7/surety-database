@@ -29,12 +29,22 @@ export const PrincipalType = {
 export type PrincipalType = (typeof PrincipalType)[keyof typeof PrincipalType];
 
 export const BondType = {
+  // Contract bonds
   contract_performance: "contract_performance",
   contract_payment: "contract_payment",
   contract_bid: "contract_bid",
+  contract_subdivision: "contract_subdivision",
+  // Commercial bonds
   commercial_license_permit: "commercial_license_permit",
   commercial_maintenance_warranty: "commercial_maintenance_warranty",
   commercial_supply: "commercial_supply",
+  commercial_public_official: "commercial_public_official",
+  commercial_court_judicial: "commercial_court_judicial",
+  commercial_probate_fiduciary: "commercial_probate_fiduciary",
+  commercial_erisa_fidelity: "commercial_erisa_fidelity",
+  commercial_environmental: "commercial_environmental",
+  commercial_customs_tax: "commercial_customs_tax",
+  commercial_motor_vehicle_dealer: "commercial_motor_vehicle_dealer",
 } as const;
 export type BondType = (typeof BondType)[keyof typeof BondType];
 
@@ -43,6 +53,12 @@ export const EventType = {
   formal_default_takeover: "formal_default_takeover",
   cancellation_for_cause: "cancellation_for_cause",
   unreimbursed_loss: "unreimbursed_loss",
+  claim_filed: "claim_filed",
+  settlement: "settlement",
+  voluntary_surrender: "voluntary_surrender",
+  indemnity_demand: "indemnity_demand",
+  material_misrepresentation: "material_misrepresentation",
+  regulatory_action: "regulatory_action",
 } as const;
 export type EventType = (typeof EventType)[keyof typeof EventType];
 
@@ -109,5 +125,7 @@ export const AuditAction = {
   match_feedback: "match_feedback",
   payment_failed: "payment_failed",
   verify_org: "verify_org",
+  upload_evidence: "upload_evidence",
+  principal_merge: "principal_merge",
 } as const;
 export type AuditAction = (typeof AuditAction)[keyof typeof AuditAction];

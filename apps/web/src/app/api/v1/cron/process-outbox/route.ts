@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
+import { createLogger } from "@/lib/logger";
 
 const BATCH_SIZE = 10;
 const CLEANUP_AGE_DAYS = 7;
@@ -88,7 +89,7 @@ export async function GET(req: NextRequest) {
       cleaned,
     });
   } catch (err) {
-    console.error("[cron/process-outbox]", err);
+    createLogger("cron/process-outbox", req).error("Failed to process outbox", err instanceof Error ? err : undefined);
     return NextResponse.json(
       { error: "Internal error" },
       { status: 500 }

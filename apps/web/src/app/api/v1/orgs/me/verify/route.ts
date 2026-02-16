@@ -1,6 +1,7 @@
 import { NextRequest } from "next/server";
 import { prisma } from "@/lib/db";
 import { withAuth, apiSuccess, apiError } from "@/lib/api";
+import { createLogger } from "@/lib/logger";
 
 /**
  * POST /api/v1/orgs/me/verify — Submit verification documents (org_admin only).
@@ -53,7 +54,7 @@ export const POST = withAuth(async (_req, { user }) => {
 function triggerVerificationWorkflow(org: Record<string, unknown>) {
   const webhookUrl = process.env.N8N_VERIFICATION_WEBHOOK_URL;
   if (!webhookUrl) {
-    console.warn("[verification] N8N_VERIFICATION_WEBHOOK_URL not configured — skipping workflow trigger");
+    createLogger("orgs/me/verify").warn("N8N_VERIFICATION_WEBHOOK_URL not configured — skipping workflow trigger");
     return;
   }
 
@@ -67,6 +68,6 @@ function triggerVerificationWorkflow(org: Record<string, unknown>) {
       timestamp: new Date().toISOString(),
     }),
   }).catch((err) => {
-    console.error("[verification] Failed to trigger n8n workflow:", err);
+    createLogger("orgs/me/verify").error("Failed to trigger n8n workflow", err instanceof Error ? err : undefined);
   });
 }

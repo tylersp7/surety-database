@@ -16,6 +16,7 @@ import {
   MAX_PAGE_SIZE,
   EVIDENCE_ALLOWED_MIME_TYPES,
   EVIDENCE_MAX_FILE_SIZE_BYTES,
+  ASSOCIATE_RELATIONSHIPS,
 } from "../constants/index.js";
 
 // --- Pagination ---
@@ -63,12 +64,26 @@ export const PrincipalIdentifierSchema = z.object({
   idState: z.string().length(2).optional(),
 });
 
+/** Associate/related individual linked to a principal */
+export const PrincipalAssociateSchema = z.object({
+  name: z.string().min(1).max(500),
+  relationship: z.enum(ASSOCIATE_RELATIONSHIPS),
+  ssnLastFour: z.string().regex(/^\d{4}$/, "Must be exactly 4 digits").optional(),
+});
+
 export const CreatePrincipalSchema = z.object({
   principalType: z.nativeEnum(PrincipalType),
   canonicalName: z.string().min(1).max(500),
   state: z.string().length(2).optional(),
   identifiers: z.array(PrincipalIdentifierSchema).optional(),
   aliases: z.array(z.string().min(1).max(500)).optional(),
+  // New fields for evasion detection
+  ssnLastFour: z.string().regex(/^\d{4}$/, "Must be exactly 4 digits").optional(),
+  fein: z.string().regex(/^\d{2}-?\d{7}$/, "Must be 9 digits (XX-XXXXXXX)").optional(),
+  dateOfBirth: z.string().date().optional(),
+  spouseName: z.string().min(1).max(500).optional(),
+  phoneNumber: z.string().min(7).max(20).optional(),
+  associates: z.array(PrincipalAssociateSchema).max(20).optional(),
 });
 
 export const ResolvePrincipalSchema = z.object({
@@ -93,7 +108,16 @@ export const CreateReportSchema = z.object({
   bondNumber: z.string().max(BOND_NUMBER_MAX_LENGTH).optional(),
   internalClaimId: z.string().max(INTERNAL_CLAIM_ID_MAX_LENGTH).optional(),
   attestation: z.literal(true),
-});
+}).refine(
+  (data) => {
+    // SSN last 4 required for individual principals
+    if (data.principal.principalType === "individual" && !data.principal.ssnLastFour) {
+      return false;
+    }
+    return true;
+  },
+  { message: "SSN last 4 digits are required for individual principals", path: ["principal", "ssnLastFour"] }
+);
 
 export const UpdateReportSchema = z.object({
   bondType: z.nativeEnum(BondType).optional(),
@@ -115,6 +139,11 @@ export const SearchPrincipalsSchema = z.object({
   query: z.string().min(1).max(500),
   state: z.string().length(2).optional(),
   licenseNumber: z.string().max(50).optional(),
+  // New search signals for evasion detection
+  ssnLastFour: z.string().regex(/^\d{4}$/, "Must be exactly 4 digits").optional(),
+  fein: z.string().max(20).optional(),
+  dateOfBirth: z.string().date().optional(),
+  phoneNumber: z.string().max(20).optional(),
   ...PaginationSchema.shape,
 });
 
@@ -177,6 +206,7 @@ export type UpdateOrg = z.infer<typeof UpdateOrgSchema>;
 export type InviteUser = z.infer<typeof InviteUserSchema>;
 export type UpdateUser = z.infer<typeof UpdateUserSchema>;
 export type CreatePrincipal = z.infer<typeof CreatePrincipalSchema>;
+export type PrincipalAssociate = z.infer<typeof PrincipalAssociateSchema>;
 export type ResolvePrincipal = z.infer<typeof ResolvePrincipalSchema>;
 export type CreateReport = z.infer<typeof CreateReportSchema>;
 export type UpdateReport = z.infer<typeof UpdateReportSchema>;

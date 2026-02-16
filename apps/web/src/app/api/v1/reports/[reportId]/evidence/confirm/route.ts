@@ -2,6 +2,9 @@ import { NextRequest } from "next/server";
 import { withAuth, withVerifiedOrg, withActiveSubscription, withRoles, apiSuccess, apiError, parseBody } from "@/lib/api";
 import { ConfirmUploadSchema } from "@surety/shared";
 import { prisma } from "@/lib/db";
+import { logAudit } from "@/lib/audit";
+import { sendNotification } from "@/lib/notify";
+import { createLogger } from "@/lib/logger";
 
 /**
  * POST /api/v1/reports/:reportId/evidence/confirm
@@ -20,6 +23,14 @@ export const POST = withAuth(
 
         if (!report) {
           return apiError("NOT_FOUND", "Report not found", 404);
+        }
+
+        if (report.status !== "draft" && report.status !== "pending_approval") {
+          return apiError(
+            "REPORT_LOCKED",
+            "Evidence cannot be added to published or retracted reports",
+            409
+          );
         }
 
         try {
@@ -41,49 +52,28 @@ export const POST = withAuth(
             },
           });
 
-          // Fire-and-forget: trigger n8n virus scan workflow
-          triggerVirusScan(evidence.id, data.storageKey);
+          logAudit(user, "upload_evidence", req, {
+            reportId,
+            evidenceId: evidence.id,
+            filename: cleanFilename,
+          });
+
+          // Queue virus scan via webhook outbox (retries handled by cron)
+          sendNotification("virus_scan", {
+            evidenceId: evidence.id,
+            storagePath: data.storageKey,
+            callbackUrl: `${process.env.NEXT_PUBLIC_APP_URL}/api/v1/webhooks/scan-result`,
+          });
 
           return apiSuccess({ evidenceId: evidence.id, filename: cleanFilename }, 201);
         } catch (err) {
           if (err instanceof Error && err.name === "ZodError") {
             return apiError("VALIDATION_ERROR", "Invalid request body", 400, err);
           }
-          console.error("[evidence/confirm]", err);
+          createLogger("evidence/confirm", req).error("Failed to confirm upload", err instanceof Error ? err : undefined);
           return apiError("INTERNAL_ERROR", "Failed to confirm upload", 500);
         }
       }
     )
   ))
 );
-
-/**
- * Trigger the n8n virus scan workflow via webhook.
- * Non-blocking — failures are logged but don't affect the response.
- *
- * The n8n workflow should:
- * 1. Download the file from Supabase Storage
- * 2. Scan it with ClamAV or similar
- * 3. POST results back to /api/v1/webhooks/scan-result
- */
-function triggerVirusScan(evidenceId: string, storagePath: string) {
-  const webhookUrl = process.env.N8N_VIRUS_SCAN_WEBHOOK_URL;
-  if (!webhookUrl) {
-    console.warn("[evidence] N8N_VIRUS_SCAN_WEBHOOK_URL not configured — skipping virus scan");
-    return;
-  }
-
-  fetch(webhookUrl, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      event: "evidence_uploaded",
-      evidenceId,
-      storagePath,
-      callbackUrl: `${process.env.NEXT_PUBLIC_APP_URL}/api/v1/webhooks/scan-result`,
-      timestamp: new Date().toISOString(),
-    }),
-  }).catch((err) => {
-    console.error("[evidence] Failed to trigger virus scan:", err);
-  });
-}
