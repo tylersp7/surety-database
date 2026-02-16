@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
-import { Redis } from "@upstash/redis";
+import { getRedis } from "@/lib/redis";
 import { getSupabase } from "@/lib/supabase";
 import { createLogger } from "@/lib/logger";
 
@@ -17,15 +17,10 @@ async function checkDatabase(): Promise<ServiceStatus> {
 }
 
 async function checkRedis(): Promise<ServiceStatus> {
-  const url = process.env.UPSTASH_REDIS_REST_URL;
-  const token = process.env.UPSTASH_REDIS_REST_TOKEN;
-
-  if (!url || !token) {
-    return "not_configured";
-  }
+  const redis = getRedis();
+  if (!redis) return "not_configured";
 
   try {
-    const redis = new Redis({ url, token });
     await redis.ping();
     return "connected";
   } catch (err) {

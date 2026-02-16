@@ -27,6 +27,10 @@
     {
       "path": "/api/v1/cron/retention-policy",
       "schedule": "0 4 * * 0"
+    },
+    {
+      "path": "/api/v1/cron/keep-alive",
+      "schedule": "*/5 * * * *"
     }
   ]
 }
