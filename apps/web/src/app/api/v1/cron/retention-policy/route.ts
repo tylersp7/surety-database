@@ -25,6 +25,7 @@ const BATCH_SIZE = 100;
 export const GET = withCronLogging("retention-policy", async (_req, log) => {
   let expiredDeleted = 0;
   let quarantinedDeleted = 0;
+  let feinCacheDeleted = 0;
   let storageErrors = 0;
 
   const supabase = getSupabase();
@@ -97,8 +98,19 @@ export const GET = withCronLogging("retention-policy", async (_req, log) => {
     quarantinedDeleted++;
   }
 
+  // Policy 3: Expired FEIN validation cache entries
+  const feinCacheResult = await prisma.feinValidationCache.deleteMany({
+    where: {
+      expiresAt: { lt: new Date() },
+    },
+  });
+  feinCacheDeleted = feinCacheResult.count;
+  if (feinCacheDeleted > 0) {
+    log.info("Cleaned up expired FEIN cache entries", { feinCacheDeleted });
+  }
+
   // Audit log if anything was deleted
-  if (expiredDeleted > 0 || quarantinedDeleted > 0) {
+  if (expiredDeleted > 0 || quarantinedDeleted > 0 || feinCacheDeleted > 0) {
     await prisma.auditLog
       .create({
         data: {
@@ -107,6 +119,7 @@ export const GET = withCronLogging("retention-policy", async (_req, log) => {
             operation: "retention_policy",
             expiredDeleted,
             quarantinedDeleted,
+            feinCacheDeleted,
             storageErrors,
           },
         },
@@ -118,5 +131,5 @@ export const GET = withCronLogging("retention-policy", async (_req, log) => {
       });
   }
 
-  return { expiredDeleted, quarantinedDeleted, storageErrors };
+  return { expiredDeleted, quarantinedDeleted, feinCacheDeleted, storageErrors };
 });

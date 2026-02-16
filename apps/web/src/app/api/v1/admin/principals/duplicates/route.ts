@@ -67,6 +67,32 @@ export const GET = withAuth(
       LIMIT ${limit}
     `;
 
+    // Also find principals sharing the same FEIN (different names → potential shell companies)
+    const feinDuplicates = await prisma.$queryRaw<
+      Array<{
+        fein: string;
+        id_a: string;
+        name_a: string;
+        state_a: string | null;
+        id_b: string;
+        name_b: string;
+        state_b: string | null;
+        name_similarity: number;
+      }>
+    >`
+      SELECT
+        p1.fein,
+        p1.id AS id_a, p1.canonical_name AS name_a, p1.state AS state_a,
+        p2.id AS id_b, p2.canonical_name AS name_b, p2.state AS state_b,
+        similarity(p1.name_normalized, p2.name_normalized) AS name_similarity
+      FROM principals p1
+      JOIN principals p2
+        ON p1.fein = p2.fein AND p1.id < p2.id
+      WHERE p1.fein IS NOT NULL
+      ORDER BY name_similarity ASC
+      LIMIT ${limit}
+    `;
+
     return apiSuccess({
       duplicates: duplicates.map((d) => ({
         newPrincipal: {
@@ -82,7 +108,14 @@ export const GET = withAuth(
         },
         similarity: Math.round(d.similarity * 100) / 100,
       })),
+      feinDuplicates: feinDuplicates.map((f) => ({
+        fein: f.fein,
+        principalA: { id: f.id_a, name: f.name_a, state: f.state_a },
+        principalB: { id: f.id_b, name: f.name_b, state: f.state_b },
+        nameSimilarity: Math.round(f.name_similarity * 100) / 100,
+      })),
       total: duplicates.length,
+      feinDuplicateCount: feinDuplicates.length,
     });
   } catch (err) {
     if (err instanceof Error && err.name === "ZodError") {

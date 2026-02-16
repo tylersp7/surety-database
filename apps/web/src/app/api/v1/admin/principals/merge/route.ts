@@ -40,8 +40,36 @@ export const POST = withAuth(
         return apiError("NOT_FOUND", "Merge principal not found", 404);
       }
 
+      // Check for FEIN conflicts
+      let feinConflict = false;
+      if (keep.fein && merge.fein && keep.fein !== merge.fein) {
+        feinConflict = true;
+      }
+
+      // Build the principal update data — copy missing fields from merged entity
+      const keepUpdate: Record<string, unknown> = {};
+      if (!keep.fein && merge.fein) keepUpdate.fein = merge.fein;
+      if (!keep.fein && merge.feinIsValid !== null) {
+        keepUpdate.feinIsValid = merge.feinIsValid;
+        keepUpdate.feinValidatedAt = merge.feinValidatedAt;
+        keepUpdate.feinValidProvider = merge.feinValidProvider;
+      }
+      if (!keep.spouseName && merge.spouseName) {
+        keepUpdate.spouseName = merge.spouseName;
+        keepUpdate.spouseNameNormalized = merge.spouseNameNormalized;
+      }
+      if (!keep.phoneNumber && merge.phoneNumber) keepUpdate.phoneNumber = merge.phoneNumber;
+      if (!keep.dateOfBirth && merge.dateOfBirth) keepUpdate.dateOfBirth = merge.dateOfBirth;
+      if (!keep.address1 && merge.address1) {
+        keepUpdate.address1 = merge.address1;
+        keepUpdate.address2 = merge.address2;
+        keepUpdate.city = merge.city;
+        keepUpdate.addressState = merge.addressState;
+        keepUpdate.zip = merge.zip;
+      }
+
       // Reassign all related records in a transaction
-      await prisma.$transaction([
+      const txOps = [
         // Move reports
         prisma.report.updateMany({
           where: { principalId: mergeId },
@@ -65,6 +93,11 @@ export const POST = withAuth(
           where: { principalId: mergeId },
           data: { principalId: keepId },
         }),
+        // Move associates
+        prisma.principalAssociate.updateMany({
+          where: { principalId: mergeId },
+          data: { principalId: keepId },
+        }),
         // Move disputes
         prisma.dispute.updateMany({
           where: { principalId: mergeId },
@@ -83,19 +116,37 @@ export const POST = withAuth(
             nameNormalized: `merged_${merge.nameNormalized}`,
           },
         }),
-      ]);
+      ];
+
+      // Update kept principal with inherited fields
+      if (Object.keys(keepUpdate).length > 0) {
+        txOps.push(
+          prisma.principal.update({
+            where: { id: keepId },
+            data: keepUpdate,
+          })
+        );
+      }
+
+      await prisma.$transaction(txOps);
 
       logAudit(user, "principal_merge", req, {
         keepId,
         mergeId,
         keepName: keep.canonicalName,
         mergeName: merge.canonicalName,
+        feinConflict,
+        fieldsInherited: Object.keys(keepUpdate),
       });
 
       return apiSuccess({
         keepId,
         mergeId,
         message: `Merged "${merge.canonicalName}" into "${keep.canonicalName}"`,
+        fieldsInherited: Object.keys(keepUpdate),
+        ...(feinConflict ? {
+          warning: `FEIN conflict: kept ${keep.fein}, merged entity had ${merge.fein}. Review for potential fraud.`,
+        } : {}),
       });
     } catch (err) {
       if (err instanceof Error && err.name === "ZodError") {
