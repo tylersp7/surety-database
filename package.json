@@ -22,6 +22,9 @@
       "prisma",
       "sharp",
       "unrs-resolver"
-    ]
+    ],
+    "overrides": {
+      "vite": "^7.3.2"
+    }
   }
 }
