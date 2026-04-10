@@ -38,7 +38,7 @@ function getIpRateLimiter(): Ratelimit | null {
  */
 export async function POST(req: NextRequest) {
   try {
-    // --- IP-based rate limiting ----------------------------------------
+    // --- IP-based rate limiting (fail-closed: deny if Upstash absent) ---
     const limiter = getIpRateLimiter();
     if (limiter) {
       const forwarded = req.headers.get("x-forwarded-for");
@@ -62,9 +62,16 @@ export async function POST(req: NextRequest) {
           }
         );
       }
-    } else if (process.env.NODE_ENV !== "test") {
-      const log = createLogger("disputes", req);
-      log.warn("Upstash Redis not configured — IP rate limiting disabled");
+    } else {
+      // Fail closed: disputes is a sensitive public endpoint
+      if (process.env.NODE_ENV !== "test") {
+        const log = createLogger("disputes", req);
+        log.warn("Upstash Redis not configured — dispute submissions blocked (fail-closed)");
+      }
+      return NextResponse.json(
+        { error: { code: "SERVICE_UNAVAILABLE", message: "Service temporarily unavailable" } },
+        { status: 503 }
+      );
     }
 
     const data = await parseBody(req, CreateDisputeSchema);

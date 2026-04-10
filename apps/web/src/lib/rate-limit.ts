@@ -49,21 +49,26 @@ export type RateLimitResult = {
 /**
  * Check rate limit for an org. Returns headers to attach to response.
  *
- * If Upstash is not configured, rate limiting is bypassed with a console warning.
+ * If Upstash is not configured and `failClosed` is true, requests are denied.
+ * Use `failClosed: true` for sensitive/write routes (disputes, reports, auth).
+ * Read-only routes default to failing open.
  */
 export async function checkRateLimit(
   scope: string,
   orgId: string,
-  plan: string | null
+  plan: string | null,
+  { failClosed = false }: { failClosed?: boolean } = {}
 ): Promise<RateLimitResult> {
   const effectivePlan = plan ?? "starter";
   const limiter = getLimiter(scope, effectivePlan);
 
   if (!limiter) {
     if (process.env.NODE_ENV !== "test") {
-      console.warn("[rate-limit] Upstash Redis not configured — rate limiting disabled");
+      console.warn(
+        `[rate-limit] Upstash Redis not configured — rate limiting ${failClosed ? "blocking requests (fail-closed)" : "disabled (fail-open)"} for scope "${scope}"`
+      );
     }
-    return { success: true, limit: 0, remaining: 0, reset: 0 };
+    return { success: !failClosed, limit: 0, remaining: 0, reset: 0 };
   }
 
   return limiter.limit(orgId);
@@ -72,7 +77,7 @@ export async function checkRateLimit(
 /**
  * Check download rate limit for an org. Prevents mass evidence scraping.
  *
- * If Upstash is not configured, rate limiting is bypassed with a console warning.
+ * Downloads are sensitive — fails closed when Upstash is absent.
  */
 export async function checkDownloadRateLimit(
   orgId: string,
@@ -83,9 +88,11 @@ export async function checkDownloadRateLimit(
 
   if (!limiter) {
     if (process.env.NODE_ENV !== "test") {
-      console.warn("[rate-limit] Upstash Redis not configured — rate limiting disabled");
+      console.warn(
+        "[rate-limit] Upstash Redis not configured — download rate limiting blocking requests (fail-closed)"
+      );
     }
-    return { success: true, limit: 0, remaining: 0, reset: 0 };
+    return { success: false, limit: 0, remaining: 0, reset: 0 };
   }
 
   return limiter.limit(orgId);
